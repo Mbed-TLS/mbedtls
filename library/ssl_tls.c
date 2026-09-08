@@ -8948,11 +8948,17 @@ static int mbedtls_ssl_tls12_export_keying_material(const mbedtls_ssl_context *s
         return MBEDTLS_ERR_SSL_ALLOC_FAILED;
     }
 
+    /* Use ssl->transform_in rather than ssl->transform: on DTLS, the
+     * endpoint that sent the last flight of the handshake only updates
+     * ssl->transform when its handshake wrapup runs at the end of the
+     * retransmission window, while ssl->transform_in refers to the
+     * negotiated transform as soon as the handshake is over. */
+    const mbedtls_ssl_transform *transform = ssl->transform_in;
     memcpy(prf_input,
-           ssl->transform->randbytes + MBEDTLS_SERVER_HELLO_RANDOM_LEN,
+           transform->randbytes + MBEDTLS_SERVER_HELLO_RANDOM_LEN,
            MBEDTLS_CLIENT_HELLO_RANDOM_LEN);
     memcpy(prf_input + MBEDTLS_CLIENT_HELLO_RANDOM_LEN,
-           ssl->transform->randbytes,
+           transform->randbytes,
            MBEDTLS_SERVER_HELLO_RANDOM_LEN);
     if (use_context) {
         MBEDTLS_PUT_UINT16_BE(context_len, prf_input, randbytes_len);

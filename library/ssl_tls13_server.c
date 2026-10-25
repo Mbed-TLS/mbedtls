@@ -982,6 +982,14 @@ int mbedtls_ssl_tls13_parse_key_shares_ext(mbedtls_ssl_context *ssl,
     ssl->handshake->offered_group_id = 0;
     client_shares_end = p + client_shares_len;
 
+    /* client_shares is the whole extension; no trailing data (RFC 8446 4.2.8). */
+    if (client_shares_end != end) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("key_share extension has trailing data"));
+        MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                                     MBEDTLS_ERR_SSL_DECODE_ERROR);
+        return MBEDTLS_ERR_SSL_DECODE_ERROR;
+    }
+
     /* We try to find a suitable key share entry and copy it to the
      * handshake context. Later, we have to find out whether we can do
      * something with the provided key share or whether we have to
@@ -1003,6 +1011,14 @@ int mbedtls_ssl_tls13_parse_key_shares_ext(mbedtls_ssl_context *ssl,
         group = MBEDTLS_GET_UINT16_BE(p, 0);
         key_exchange_len = MBEDTLS_GET_UINT16_BE(p, 2);
         p += 4;
+
+        /* key_exchange is opaque<1..2^16-1>: a zero-length share is malformed. */
+        if (key_exchange_len == 0) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("key_share entry with empty key_exchange"));
+            MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                                         MBEDTLS_ERR_SSL_DECODE_ERROR);
+            return MBEDTLS_ERR_SSL_DECODE_ERROR;
+        }
         key_exchange = p;
         MBEDTLS_SSL_CHK_BUF_READ_PTR(p, client_shares_end, key_exchange_len);
         p += key_exchange_len;
@@ -1026,7 +1042,7 @@ int mbedtls_ssl_tls13_parse_key_shares_ext(mbedtls_ssl_context *ssl,
                                       mbedtls_ssl_named_group_to_str(group),
                                       group));
             ret = mbedtls_ssl_tls13_read_public_xxdhe_share(
-                ssl, key_exchange - 2, key_exchange_len + 2);
+                ssl, group, key_exchange - 2, key_exchange_len + 2);
             if (ret != 0) {
                 return ret;
             }

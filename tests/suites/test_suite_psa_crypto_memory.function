@@ -29,15 +29,60 @@ static void fill_buffer_pattern(uint8_t *buffer, size_t len)
     !defined(MBEDTLS_MEMORY_BUFFER_ALLOC_C) && \
     !defined(MBEDTLS_PSA_ASSUME_EXCLUSIVE_BUFFERS) && \
     defined(PSA_WANT_KEY_TYPE_AES) && defined(PSA_WANT_ALG_GCM)
-/* Make the n-th following allocation fail (n >= 1), then behave normally. */
+/* Make the n-th following allocation fail (n >= 1), then behave normally.
+ * Remember the blocks that were allocated successfully, so that the test
+ * can check that they have all been freed. */
+#define FAILING_CALLOC_MAX_TRACKED 4
 static int failing_calloc_countdown = 0;
+static void *failing_calloc_live[FAILING_CALLOC_MAX_TRACKED];
+static size_t failing_calloc_untracked = 0;
 
 static void *failing_calloc(size_t n, size_t size)
 {
+    void *ptr;
+    size_t i;
+
     if (failing_calloc_countdown > 0 && --failing_calloc_countdown == 0) {
         return NULL;
     }
-    return MBEDTLS_PLATFORM_STD_CALLOC(n, size);
+    ptr = MBEDTLS_PLATFORM_STD_CALLOC(n, size);
+    if (ptr == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < FAILING_CALLOC_MAX_TRACKED; i++) {
+        if (failing_calloc_live[i] == NULL) {
+            failing_calloc_live[i] = ptr;
+            return ptr;
+        }
+    }
+    failing_calloc_untracked++;
+    return ptr;
+}
+
+static void failing_calloc_free(void *ptr)
+{
+    size_t i;
+
+    for (i = 0; ptr != NULL && i < FAILING_CALLOC_MAX_TRACKED; i++) {
+        if (failing_calloc_live[i] == ptr) {
+            failing_calloc_live[i] = NULL;
+        }
+    }
+    MBEDTLS_PLATFORM_STD_FREE(ptr);
+}
+
+/* Number of blocks allocated by failing_calloc() that are not freed yet. */
+static size_t failing_calloc_live_count(void)
+{
+    size_t i;
+    size_t count = failing_calloc_untracked;
+
+    for (i = 0; i < FAILING_CALLOC_MAX_TRACKED; i++) {
+        if (failing_calloc_live[i] != NULL) {
+            count++;
+        }
+    }
+    return count;
 }
 #endif
 /* END_HEADER */
@@ -282,9 +327,11 @@ exit:
 
 /* Check that psa_aead_finish() fails cleanly when the local copy of one of
  * its output buffers cannot be allocated. The ciphertext copy is allocated
- * first when ciphertext_size > 0, then the tag copy. */
+ * first when ciphertext_size > 0, then the tag copy. fail_alloc says which
+ * of these allocations fails (1 = first, 2 = second). Any copy that was
+ * allocated before the failure must be freed. */
 /* BEGIN_CASE depends_on:MBEDTLS_PLATFORM_MEMORY:!MBEDTLS_PLATFORM_NO_STD_FUNCTIONS:!MBEDTLS_PLATFORM_CALLOC_MACRO:!MBEDTLS_PLATFORM_FREE_MACRO:!MBEDTLS_MEMORY_BUFFER_ALLOC_C:!MBEDTLS_PSA_ASSUME_EXCLUSIVE_BUFFERS:PSA_WANT_KEY_TYPE_AES:PSA_WANT_ALG_GCM */
-void aead_finish_output_alloc_failure(int ciphertext_size)
+void aead_finish_output_alloc_failure(int ciphertext_size, int fail_alloc)
 {
     const uint8_t key_data[16] = { 0 };
     const uint8_t nonce[12] = { 0 };
@@ -299,6 +346,8 @@ void aead_finish_output_alloc_failure(int ciphertext_size)
     psa_aead_operation_t operation = PSA_AEAD_OPERATION_INIT;
 
     TEST_LE_U(ciphertext_size, sizeof(finish_output));
+    TEST_LE_S(1, fail_alloc);
+    TEST_LE_S(fail_alloc, ciphertext_size > 0 ? 2 : 1);
 
     PSA_INIT();
 
@@ -312,18 +361,27 @@ void aead_finish_output_alloc_failure(int ciphertext_size)
     PSA_ASSERT(psa_aead_update(&operation, plaintext, sizeof(plaintext),
                                ciphertext, sizeof(ciphertext), &length));
 
-    /* The first allocation in psa_aead_finish() is the local copy of the
-     * ciphertext output if ciphertext_size > 0, otherwise the copy of the
-     * tag. Make it fail. */
-    failing_calloc_countdown = 1;
+    /* psa_aead_finish() allocates a local copy of the ciphertext output if
+     * ciphertext_size > 0, then a copy of the tag. Make the fail_alloc-th
+     * allocation fail. Set the output lengths to values that
+     * psa_aead_finish() must overwrite even on early failure. */
+    failing_calloc_countdown = fail_alloc;
+    memset(failing_calloc_live, 0, sizeof(failing_calloc_live));
+    failing_calloc_untracked = 0;
+    length = (size_t) -1;
+    tag_length = (size_t) -1;
     TEST_EQUAL(mbedtls_platform_set_calloc_free(failing_calloc,
-                                                MBEDTLS_PLATFORM_STD_FREE), 0);
+                                                failing_calloc_free), 0);
     TEST_EQUAL(psa_aead_finish(&operation,
                                finish_output, (size_t) ciphertext_size, &length,
                                tag, sizeof(tag), &tag_length),
                PSA_ERROR_INSUFFICIENT_MEMORY);
     /* Check that the allocation that failed was the one in psa_aead_finish(). */
     TEST_EQUAL(failing_calloc_countdown, 0);
+    /* Check that the copies allocated before the failure were freed. */
+    TEST_EQUAL(failing_calloc_live_count(), 0);
+    TEST_EQUAL(length, 0);
+    TEST_EQUAL(tag_length, sizeof(tag));
 
 exit:
     mbedtls_platform_set_calloc_free(MBEDTLS_PLATFORM_STD_CALLOC,

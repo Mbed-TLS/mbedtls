@@ -5541,11 +5541,13 @@ psa_status_t psa_aead_finish(psa_aead_operation_t *operation,
     LOCAL_OUTPUT_DECLARE(ciphertext_external, ciphertext);
     LOCAL_OUTPUT_DECLARE(tag_external, tag);
 
-    LOCAL_OUTPUT_ALLOC(ciphertext_external, ciphertext_size, ciphertext);
-    LOCAL_OUTPUT_ALLOC(tag_external, tag_size, tag);
-
+    /* Set the output lengths before anything can fail, since the cleanup
+     * code reads *tag_length. */
     *ciphertext_length = 0;
     *tag_length = tag_size;
+
+    LOCAL_OUTPUT_ALLOC(ciphertext_external, ciphertext_size, ciphertext);
+    LOCAL_OUTPUT_ALLOC(tag_external, tag_size, tag);
 
     status = psa_aead_final_checks(operation);
     if (status != PSA_SUCCESS) {

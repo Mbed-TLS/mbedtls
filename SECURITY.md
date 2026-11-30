@@ -106,6 +106,16 @@ Mbed TLS doesn't make any security guarantees against physical attacks. If
 physical attacks are present in a use case or a user application's threat
 model, they need to be mitigated by physical countermeasures.
 
+### Second lines of defense
+
+Some things are not fully security objectives, but we still make an effort.
+
+#### Zeroization
+
+Our coding standards require wiping (“zeroizing”) sensitive data before freeing a buffer. This does not directly prevent attacks, but reduces the impact of memory disclosure vulnerabilities.
+
+We apply the usual bug handling process for missing zeroization (file and fix in public), although changelog entries go in the “Security” section, as this is hardening.
+
 ### Caveats
 
 #### Compiler-induced side channels

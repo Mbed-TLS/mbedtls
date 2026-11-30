@@ -66,6 +66,30 @@ const mbedtls_x509_crt_profile profile_sha512 =
     1024,
 };
 
+/* Test-only profile allowing only certificates with NIST P-384 keys.
+   Built only from public identifiers. */
+const mbedtls_x509_crt_profile profile_ec_p384_only =
+{
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA256) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA384) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA512),
+    0xFFFFFFFF, /* Any PK alg    */
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP384R1),
+    0,
+};
+
+/* Test-only profile allowing only certificates with NIST P-256 keys.
+   Built only from public identifiers. */
+const mbedtls_x509_crt_profile profile_ec_p256_only =
+{
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA256) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA384) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_MD_SHA512),
+    0xFFFFFFFF, /* Any PK alg    */
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP256R1),
+    0,
+};
+
 #if defined(MBEDTLS_X509_CRT_PARSE_C)
 
 #if defined(MBEDTLS_FS_IO)
@@ -1561,6 +1585,10 @@ void mbedtls_x509_crt_verify_chain(char *chain_paths, char *trusted_ca,
         profile = &profile_rsa3072;
     } else if (strcmp(profile_name, "sha512") == 0) {
         profile = &profile_sha512;
+    } else if (strcmp(profile_name, "ec_p384_only") == 0) {
+        profile = &profile_ec_p384_only;
+    } else if (strcmp(profile_name, "ec_p256_only") == 0) {
+        profile = &profile_ec_p256_only;
     }
 
     res = mbedtls_x509_crt_verify_with_profile(&chain, &trusted, NULL, profile,

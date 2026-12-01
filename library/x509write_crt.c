@@ -95,7 +95,17 @@ int mbedtls_x509write_crt_set_issuer_name(mbedtls_x509write_cert *ctx,
 int mbedtls_x509write_crt_set_serial_raw(mbedtls_x509write_cert *ctx,
                                          const unsigned char *serial, size_t serial_len)
 {
-    if (serial_len > MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN) {
+    if (serial_len == 0 || serial_len > MBEDTLS_X509_RFC5280_MAX_SERIAL_LEN) {
+        return MBEDTLS_ERR_X509_BAD_INPUT_DATA;
+    }
+
+    /* RFC 5280 requires the serial number to be DER minimum encoded and
+     * positive: the first content octet must be non-zero. A leading zero
+     * byte is only ever needed in DER to keep a value whose high bit is set
+     * positive, and that is an encoding concern handled when the integer is
+     * written, not something the caller should pass in here. Reject a leading
+     * zero byte so callers cannot supply a non-minimal (or zero) serial. */
+    if (serial[0] == 0x00) {
         return MBEDTLS_ERR_X509_BAD_INPUT_DATA;
     }
 

@@ -3941,3 +3941,11 @@ ssl_ecjpake_write_round_buffer_overflow:330:0
 
 TLS 1.2 renegotiation with pending output after buffer resize (ASan)
 resize_pending_output_asan:
+
+TLS 1.3 warning-level illegal_parameter alert is fatal
+depends_on:MBEDTLS_SSL_PROTO_TLS1_3
+tls13_warning_alert_is_fatal:MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER
+
+TLS 1.3 warning-level unknown alert is fatal
+depends_on:MBEDTLS_SSL_PROTO_TLS1_3
+tls13_warning_alert_is_fatal:0xFE

@@ -1474,7 +1474,8 @@ int mbedtls_x509_parse_subject_alt_name(const mbedtls_x509_buf *san_buf,
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     switch (san_buf->tag &
             (MBEDTLS_ASN1_TAG_CLASS_MASK |
-             MBEDTLS_ASN1_TAG_VALUE_MASK)) {
+             MBEDTLS_ASN1_TAG_VALUE_MASK |
+             MBEDTLS_ASN1_CONSTRUCTED)) {
         /*
          * otherName
          */

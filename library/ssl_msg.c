@@ -4980,6 +4980,22 @@ int mbedtls_ssl_handle_message_type(mbedtls_ssl_context *ssl)
         MBEDTLS_SSL_DEBUG_MSG(2, ("got an alert message, type: [%u:%u]",
                                   ssl->in_msg[0], ssl->in_msg[1]));
 
+#if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+        /*
+         * In TLS 1.3, all alerts except close_notify and user_canceled are
+         * error alerts, regardless of the level in the message.
+         */
+        if (ssl->tls_version == MBEDTLS_SSL_VERSION_TLS1_3 &&
+            ssl->in_msg[1] != MBEDTLS_SSL_ALERT_MSG_CLOSE_NOTIFY &&
+            ssl->in_msg[1] != MBEDTLS_SSL_ALERT_MSG_USER_CANCELED) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("is a TLS 1.3 error alert message"
+                                      " (msg %d)", ssl->in_msg[1]));
+            ssl->in_fatal_alert_recv = 1;
+            ssl->in_fatal_alert_type = ssl->in_msg[1];
+            return MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE;
+        }
+#endif /* MBEDTLS_SSL_PROTO_TLS1_3 */
+
         /*
          * Ignore non-fatal alerts, except close_notify and no_renegotiation
          */

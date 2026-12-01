@@ -310,14 +310,14 @@ static int x509_string_cmp(const mbedtls_x509_buf *a, const mbedtls_x509_buf *b)
 {
     if (a->tag == b->tag &&
         a->len == b->len &&
-        memcmp(a->p, b->p, b->len) == 0) {
+        (a->len == 0 || memcmp(a->p, b->p, b->len) == 0)) {
         return 0;
     }
 
     if ((a->tag == MBEDTLS_ASN1_UTF8_STRING || a->tag == MBEDTLS_ASN1_PRINTABLE_STRING) &&
         (b->tag == MBEDTLS_ASN1_UTF8_STRING || b->tag == MBEDTLS_ASN1_PRINTABLE_STRING) &&
         a->len == b->len &&
-        x509_memcasecmp(a->p, b->p, b->len) == 0) {
+        (a->len == 0 || x509_memcasecmp(a->p, b->p, b->len) == 0)) {
         return 0;
     }
 
@@ -345,7 +345,8 @@ static int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b)
         /* type */
         if (a->oid.tag != b->oid.tag ||
             a->oid.len != b->oid.len ||
-            memcmp(a->oid.p, b->oid.p, b->oid.len) != 0) {
+            (a->oid.len != 0 &&
+             memcmp(a->oid.p, b->oid.p, a->oid.len) != 0)) {
             return -1;
         }
 

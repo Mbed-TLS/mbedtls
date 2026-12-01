@@ -813,6 +813,25 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_PARSE_C */
+void x509_verify_zero_length_names()
+{
+    mbedtls_x509_crt crt;
+    uint32_t flags = 0;
+    int ret;
+
+    mbedtls_x509_crt_init(&crt);
+    MD_OR_USE_PSA_INIT();
+
+    ret = mbedtls_x509_crt_verify(&crt, NULL, NULL, NULL, &flags, NULL, NULL);
+    TEST_EQUAL(ret, MBEDTLS_ERR_X509_CERT_VERIFY_FAILED);
+    TEST_ASSERT(flags != 0);
+
+    mbedtls_x509_crt_free(&crt);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_FS_IO:MBEDTLS_X509_CRT_PARSE_C:MBEDTLS_X509_CRL_PARSE_C:MBEDTLS_X509_TRUSTED_CERTIFICATE_CALLBACK */
 void x509_verify_ca_cb_failure(char *crt_file, char *ca_file, char *name,
                                int exp_ret)

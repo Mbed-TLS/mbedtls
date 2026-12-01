@@ -1,0 +1,3 @@
+Bugfix
+   * Fix undefined behavior in the X.509 name comparison functions when both
+     names have zero length. Fixes #11111.

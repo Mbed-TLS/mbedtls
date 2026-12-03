@@ -6911,14 +6911,22 @@ void ssl_tls13_inner_content_type(int inner_type, int expected_ret)
      * "unexpected_message" alert. Send an application-data-sized record
      * with the given inner content type from the client and check how the
      * server's mbedtls_ssl_read() reacts, and, if it rejects the record,
-     * that the client receives a fatal unexpected_message alert. */
+     * that the client receives a fatal unexpected_message alert.
+     *
+     * inner_type 0 sends an all-zero payload, so that the inner plaintext
+     * has no non-zero octet at all. RFC 8446 section 5.4 requires the
+     * same alert in that case. */
     int ret = -1;
     mbedtls_test_ssl_endpoint client_ep, server_ep;
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
     mbedtls_test_handshake_test_options options;
-    const unsigned char payload[] = "inner content type test";
+    unsigned char payload[] = "inner content type test";
     unsigned char read_buf[sizeof(payload)];
+
+    if (inner_type == 0) {
+        memset(payload, 0, sizeof(payload));
+    }
 
     MD_OR_USE_PSA_INIT();
 

@@ -6,4 +6,7 @@ Bugfix
      ChangeCipherSpec record could be silently ignored, and a record with an
      unknown inner content type was rejected without the alert or, when
      MBEDTLS_SSL_DTLS_CONNECTION_ID was disabled, accepted by the record
-     layer and only rejected later. Fixes #11059.
+     layer and only rejected later. Likewise, a protected record whose inner
+     plaintext has no non-zero octet is now rejected with
+     MBEDTLS_ERR_SSL_UNEXPECTED_MESSAGE and the unexpected_message alert,
+     instead of MBEDTLS_ERR_SSL_INVALID_RECORD without an alert. Fixes #11059.

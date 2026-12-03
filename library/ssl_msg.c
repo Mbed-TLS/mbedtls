@@ -1813,7 +1813,12 @@ hmac_failed_etm_disabled:
                                         &rec->type);
 
         if (ret != 0) {
-            return MBEDTLS_ERR_SSL_INVALID_RECORD;
+            /* RFC 8446 section 5.4: if a receiving implementation does
+             * not find a non-zero octet in the cleartext, it MUST
+             * terminate the connection with an "unexpected_message"
+             * alert. The caller sends the alert. */
+            MBEDTLS_SSL_DEBUG_MSG(1, ("no content type in TLS 1.3 inner plaintext"));
+            return MBEDTLS_ERR_SSL_UNEXPECTED_MESSAGE;
         }
     }
 #endif /* MBEDTLS_SSL_PROTO_TLS1_3 */
@@ -3873,6 +3878,18 @@ static int ssl_prepare_record_content(mbedtls_ssl_context *ssl,
                 ret = MBEDTLS_ERR_SSL_CONTINUE_PROCESSING;
             }
 #endif /* MBEDTLS_SSL_DTLS_CONNECTION_ID */
+
+#if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+            /* mbedtls_ssl_decrypt_buf() returns this error for a TLS 1.3
+             * record whose inner plaintext has no content type, which
+             * RFC 8446 section 5.4 requires to be answered with an
+             * "unexpected_message" alert. */
+            if (ret == MBEDTLS_ERR_SSL_UNEXPECTED_MESSAGE &&
+                ssl->transform_in->tls_version == MBEDTLS_SSL_VERSION_TLS1_3) {
+                mbedtls_ssl_send_alert_message(ssl, MBEDTLS_SSL_ALERT_LEVEL_FATAL,
+                                               MBEDTLS_SSL_ALERT_MSG_UNEXPECTED_MESSAGE);
+            }
+#endif /* MBEDTLS_SSL_PROTO_TLS1_3 */
 
             /*
              * The decryption of the record failed, no reason to ignore it,

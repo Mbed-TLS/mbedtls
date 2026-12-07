@@ -13,13 +13,21 @@ documentation](https://mbed-tls.readthedocs.io/en/latest/project/vulnerabilities
 Its primary goal is to ensure fixes are ready to be deployed when the issue
 goes public.
 
-## Maintained branches
+## Scope
+
+### Maintained branches
 
 Only the maintained branches, as listed in [`BRANCHES.md`](BRANCHES.md),
 get security fixes.
 Users are urged to always use the latest version of a maintained branch.
 
-## Use of TF-PSA-Crypto
+### Project scope
+
+This security policy applies to the Mbed TLS library, built from code in this repository and its submodules.
+
+Builds of the library involving third-party code that is not bundled with Mbed TLS are out of scope. For example, if you have found a vulnerability in a third-party platform integration, please report it to the maintainer of that integration. Vulnerabilities in platform-specific code (such as operating system-specific callbacks) are in scope if that code is located in the Mbed TLS repository: Mbed TLS does not have “platform owners” in the sense used by TrustedFirmware.
+
+### Use of TF-PSA-Crypto
 
 Note that Mbed TLS uses the cryptography API provided by TF-PSA-Crypto.
 Its

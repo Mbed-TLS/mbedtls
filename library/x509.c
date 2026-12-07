@@ -1858,9 +1858,6 @@ int mbedtls_x509_info_key_usage(char **buf, size_t *size,
  * The file is expected to contain either PEM or DER encoded data.
  * A terminating null byte is always appended. It is included in the announced
  * length only if the data looks like it is PEM encoded.
- *
- * The error codes are MBEDTLS_ERR_PK_xxx because the X.509 parse_file
- * functions have always returned these for file and allocation errors.
  */
 int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n)
 {
@@ -1868,7 +1865,7 @@ int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n)
     long size;
 
     if ((f = fopen(path, "rb")) == NULL) {
-        return MBEDTLS_ERR_PK_FILE_IO_ERROR;
+        return MBEDTLS_ERR_X509_FILE_IO_ERROR;
     }
 
     /* Ensure no stdio buffering of secrets, as such buffers cannot be wiped. */
@@ -1877,7 +1874,7 @@ int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n)
     fseek(f, 0, SEEK_END);
     if ((size = ftell(f)) == -1) {
         fclose(f);
-        return MBEDTLS_ERR_PK_FILE_IO_ERROR;
+        return MBEDTLS_ERR_X509_FILE_IO_ERROR;
     }
     fseek(f, 0, SEEK_SET);
 
@@ -1886,7 +1883,7 @@ int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n)
     if (*n + 1 == 0 ||
         (*buf = mbedtls_calloc(1, *n + 1)) == NULL) {
         fclose(f);
-        return MBEDTLS_ERR_PK_ALLOC_FAILED;
+        return MBEDTLS_ERR_X509_ALLOC_FAILED;
     }
 
     if (fread(*buf, 1, *n, f) != *n) {
@@ -1894,7 +1891,7 @@ int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n)
 
         mbedtls_zeroize_and_free(*buf, *n);
 
-        return MBEDTLS_ERR_PK_FILE_IO_ERROR;
+        return MBEDTLS_ERR_X509_FILE_IO_ERROR;
     }
 
     fclose(f);

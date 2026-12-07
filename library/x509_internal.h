@@ -100,8 +100,8 @@ int mbedtls_x509_profile_check_pk_alg(const mbedtls_x509_crt_profile *profile,
  * *n only if the data looks like it is PEM encoded. Free the buffer with
  * mbedtls_zeroize_and_free(*buf, *n).
  *
- * Return 0 on success, MBEDTLS_ERR_PK_FILE_IO_ERROR or
- * MBEDTLS_ERR_PK_ALLOC_FAILED on failure.
+ * Return 0 on success, MBEDTLS_ERR_X509_FILE_IO_ERROR or
+ * MBEDTLS_ERR_X509_ALLOC_FAILED on failure.
  */
 int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n);
 #endif /* MBEDTLS_FS_IO */

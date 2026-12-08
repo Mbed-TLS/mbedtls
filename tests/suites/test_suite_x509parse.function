@@ -645,6 +645,28 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_PARSE_C */
+void x509_verify_empty_crt()
+{
+    mbedtls_x509_crt crt;
+    uint32_t flags = 0;
+    int ret;
+
+    mbedtls_x509_crt_init(&crt);
+    MD_OR_USE_PSA_INIT();
+
+    /* Verify an unparsed, all-zero certificate against itself. The name and
+     * raw comparisons must not call memcmp() with null pointers, not even
+     * for a length of zero. */
+    ret = mbedtls_x509_crt_verify(&crt, &crt, NULL, NULL, &flags, NULL, NULL);
+    TEST_EQUAL(ret, MBEDTLS_ERR_X509_CERT_VERIFY_FAILED);
+    TEST_ASSERT(flags != 0);
+
+    mbedtls_x509_crt_free(&crt);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_PARSE_C:!MBEDTLS_X509_REMOVE_INFO */
 void x509_verify_info(int flags, char *prefix, char *result_str)
 {

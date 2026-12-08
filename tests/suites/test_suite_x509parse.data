@@ -3580,3 +3580,7 @@ oid_get_numeric_string:"8001":MBEDTLS_ERR_ASN1_INVALID_DATA:""
 
 OID get numeric string - overlong encoding, second subidentifier
 oid_get_numeric_string:"2B8001":MBEDTLS_ERR_ASN1_INVALID_DATA:""
+
+X509 verify with an empty certificate and trust anchor
+depends_on:MBEDTLS_X509_CRT_PARSE_C
+x509_verify_empty_crt

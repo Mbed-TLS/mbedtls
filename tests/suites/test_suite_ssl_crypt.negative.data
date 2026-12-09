@@ -1,3 +1,5 @@
+# Focus on bad inputs to mbedtls_ssl_decrypt_buf()
+
 Decrypt null cipher, MD5
 depends_on:PSA_WANT_ALG_MD5
 ssl_decrypt_null:MBEDTLS_MD_MD5

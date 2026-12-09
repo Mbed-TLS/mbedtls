@@ -31,6 +31,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
 
     mbedtls_ssl_transform t0, t1;
     unsigned char *buf = NULL;
+    unsigned char *buf_backup = NULL;
     size_t const buflen = 512;
     mbedtls_record rec, rec_backup;
 
@@ -47,6 +48,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
     TEST_EQUAL(ret,  0);
 
     TEST_CALLOC(buf, buflen);
+    TEST_CALLOC(buf_backup, buflen);
 
     while (num_records-- > 0) {
         mbedtls_ssl_transform *t_dec, *t_enc;
@@ -90,6 +92,8 @@ void ssl_crypt_record(int cipher_type, int hash_id,
 
         /* Make a copy for later comparison */
         rec_backup = rec;
+        rec_backup.buf = buf_backup;
+        memcpy(buf_backup, buf, buflen);
 
         /* Encrypt record */
         ret = mbedtls_ssl_encrypt_buf(&ssl, t_enc, &rec);
@@ -127,9 +131,8 @@ void ssl_crypt_record(int cipher_type, int hash_id,
         TEST_EQUAL(rec.ver[1],  rec_backup.ver[1]);
         TEST_EQUAL(rec.data_len,  rec_backup.data_len);
         TEST_EQUAL(rec.data_offset,  rec_backup.data_offset);
-        TEST_EQUAL(memcmp(rec.buf + rec.data_offset,
-                          rec_backup.buf + rec_backup.data_offset,
-                          rec.data_len),  0);
+        TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                            rec_backup.buf + rec_backup.data_offset, rec_backup.data_len);
     }
 
 exit:
@@ -140,6 +143,7 @@ exit:
     mbedtls_ssl_transform_free(&t1);
 
     mbedtls_free(buf);
+    mbedtls_free(buf_backup);
     MD_OR_USE_PSA_DONE();
 }
 /* END_CASE */
@@ -173,6 +177,7 @@ void ssl_crypt_record_small(int cipher_type, int hash_id,
 
     mbedtls_ssl_transform t0, t1;
     unsigned char *buf = NULL;
+    unsigned char *buf_backup = NULL;
     size_t const buflen = 256;
     mbedtls_record rec, rec_backup;
 
@@ -200,6 +205,7 @@ void ssl_crypt_record_small(int cipher_type, int hash_id,
     TEST_EQUAL(ret,  0);
 
     TEST_CALLOC(buf, buflen);
+    TEST_CALLOC(buf_backup, buflen);
 
     for (mode = 1; mode <= 3; mode++) {
         seen_success = 0;
@@ -243,6 +249,8 @@ void ssl_crypt_record_small(int cipher_type, int hash_id,
 
             /* Make a copy for later comparison */
             rec_backup = rec;
+            rec_backup.buf = buf_backup;
+            memcpy(buf_backup, buf, buflen);
 
             /* Encrypt record */
             ret = mbedtls_ssl_encrypt_buf(&ssl, t_enc, &rec);
@@ -285,9 +293,8 @@ void ssl_crypt_record_small(int cipher_type, int hash_id,
             TEST_EQUAL(rec.ver[1],  rec_backup.ver[1]);
             TEST_EQUAL(rec.data_len,  rec_backup.data_len);
             TEST_EQUAL(rec.data_offset,  rec_backup.data_offset);
-            TEST_EQUAL(memcmp(rec.buf + rec.data_offset,
-                              rec_backup.buf + rec_backup.data_offset,
-                              rec.data_len),  0);
+            TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                                rec_backup.buf + rec_backup.data_offset, rec_backup.data_len);
         }
 
         TEST_EQUAL(seen_success,  1);
@@ -301,6 +308,7 @@ exit:
     mbedtls_ssl_transform_free(&t1);
 
     mbedtls_free(buf);
+    mbedtls_free(buf_backup);
     MD_OR_USE_PSA_DONE();
 }
 /* END_CASE */

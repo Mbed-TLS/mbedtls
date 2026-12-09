@@ -26,7 +26,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
      */
 
     int ret;
-    int num_records = 16;
+    int num_records = 40;
     mbedtls_ssl_context ssl; /* ONLY for debugging */
 
     mbedtls_ssl_transform t0, t1;
@@ -51,6 +51,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
     TEST_CALLOC(buf_backup, buflen);
 
     while (num_records-- > 0) {
+        mbedtls_test_set_step(num_records);
         mbedtls_ssl_transform *t_dec, *t_enc;
         /* Take turns in who's sending and who's receiving. */
         if (num_records % 3 == 0) {
@@ -211,9 +212,9 @@ void ssl_crypt_record_small(int cipher_type, int hash_id,
     for (mode = 1; mode <= 3; mode++) {
         seen_success = 0;
         for (offset = 0; offset <= threshold; offset++) {
-            mbedtls_ssl_transform *t_dec, *t_enc;
-            t_dec = &t0;
-            t_enc = &t1;
+            mbedtls_test_set_step(1000 * threshold + mode);
+            mbedtls_ssl_transform *t_dec = &t0;
+            mbedtls_ssl_transform *t_enc = &t1;
 
             memset(rec.ctr, offset, sizeof(rec.ctr));
             rec.type    = 42;

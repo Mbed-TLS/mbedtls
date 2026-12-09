@@ -97,10 +97,11 @@ void ssl_crypt_record(int cipher_type, int hash_id,
 
         /* Encrypt record */
         ret = mbedtls_ssl_encrypt_buf(&ssl, t_enc, &rec);
-        TEST_ASSERT(ret == 0 || ret == MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL);
-        if (ret != 0) {
-            continue;
-        }
+        /* It might be ok to get MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL here.
+         * With buflen=512 and a record length up to 16, this won't happen
+         * unless MBEDTLS_SSL_CID_TLS1_3_PADDING_GRANULARITY is very
+         * large (close to or larger than 512). */
+        TEST_EQUAL(ret, 0);
 
 #if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
         if (rec.cid_len != 0) {

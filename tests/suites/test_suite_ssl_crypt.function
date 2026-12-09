@@ -725,3 +725,82 @@ exit:
     MD_OR_USE_PSA_DONE();
 }
 /* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3 */
+void ssl_tls13_decrypt_inner_plaintext(int ciphersuite,
+                                       data_t *inner_plaintext,
+                                       int expected_ret,
+                                       int expected_type,
+                                       int payload_len)
+{
+    mbedtls_ssl_transform transform_send, transform_recv;
+    const mbedtls_ssl_ciphersuite_t *suite;
+    mbedtls_record rec;
+    memset(&rec, 0, sizeof(rec));
+    unsigned char *buf = NULL;
+    unsigned char nonce[12];
+    unsigned char aad[5];
+    const size_t data_offset = 7;
+
+    mbedtls_ssl_transform_init(&transform_send);
+    mbedtls_ssl_transform_init(&transform_recv);
+    MD_OR_USE_PSA_INIT();
+
+    TEST_LE_U(payload_len, inner_plaintext->len);
+    suite = mbedtls_ssl_ciphersuite_from_id(ciphersuite);
+    TEST_ASSERT(suite != NULL);
+    TEST_EQUAL(mbedtls_test_ssl_build_transforms(
+                   &transform_recv, &transform_send,
+                   suite->cipher, MBEDTLS_MD_NONE,
+                   0, (suite->flags & MBEDTLS_CIPHERSUITE_SHORT_TAG) != 0,
+                   MBEDTLS_SSL_VERSION_TLS1_3, 0, 0), 0);
+
+    const size_t ciphertext_len = inner_plaintext->len + transform_send.taglen;
+    TEST_LE_U(ciphertext_len, UINT16_MAX);
+    rec.buf_len = data_offset + ciphertext_len;
+    TEST_CALLOC(buf, rec.buf_len);
+    rec.buf = buf;
+    rec.data_offset = data_offset;
+    rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    mbedtls_ssl_write_version(rec.ver,
+                              MBEDTLS_SSL_TRANSPORT_STREAM,
+                              MBEDTLS_SSL_VERSION_TLS1_2);
+    for (size_t i = 0; i < sizeof(rec.ctr); i++) {
+        rec.ctr[i] = i + 1;
+    }
+
+    /* TLS 1.3 nonce: static IV XOR the left-padded record counter. */
+    TEST_EQUAL(transform_send.ivlen, sizeof(nonce));
+    memcpy(nonce, transform_send.iv_enc, sizeof(nonce));
+    for (size_t i = 0; i < sizeof(rec.ctr); i++) {
+        nonce[sizeof(nonce) - sizeof(rec.ctr) + i] ^= rec.ctr[i];
+    }
+
+    /* Authenticate the outer header, including the tag in its length. */
+    aad[0] = rec.type;
+    memcpy(aad + 1, rec.ver, sizeof(rec.ver));
+    MBEDTLS_PUT_UINT16_BE(ciphertext_len, aad, 3);
+
+    /* Bypass encrypt_buf(), which would append a content type and padding. */
+    TEST_EQUAL(psa_aead_encrypt(transform_send.psa_key_enc, transform_send.psa_alg,
+                                nonce, sizeof(nonce), aad, sizeof(aad),
+                                inner_plaintext->x, inner_plaintext->len,
+                                buf + data_offset, ciphertext_len,
+                                &rec.data_len), PSA_SUCCESS);
+    TEST_EQUAL(rec.data_len, ciphertext_len);
+    TEST_EQUAL(mbedtls_ssl_decrypt_buf(NULL, &transform_recv, &rec),
+               expected_ret);
+    if (expected_ret == 0) {
+        TEST_EQUAL(rec.type, expected_type);
+        TEST_EQUAL(rec.data_offset, data_offset);
+        TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                            inner_plaintext->x, (size_t) payload_len);
+    }
+
+exit:
+    mbedtls_free(buf);
+    mbedtls_ssl_transform_free(&transform_send);
+    mbedtls_ssl_transform_free(&transform_recv);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */

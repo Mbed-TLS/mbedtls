@@ -1289,8 +1289,7 @@ static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
     unsigned char *dynamic_iv = NULL;
     if (ssl_transform_aead_dynamic_iv_is_explicit(transform) == 1) {
         if (rec->data_len < dynamic_iv_len) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      " ) < explicit_iv_len (%" MBEDTLS_PRINTF_SIZET ") ",
+            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < explicit_iv_len (%zu)",
                                       rec->data_len,
                                       dynamic_iv_len));
             return MBEDTLS_ERR_SSL_INVALID_MAC;
@@ -1305,8 +1304,7 @@ static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
 
     /* Check that there's space for the authentication tag. */
     if (rec->data_len < transform->taglen) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                  ") < taglen (%" MBEDTLS_PRINTF_SIZET ") ",
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < taglen (%zu)",
                                   rec->data_len,
                                   transform->taglen));
         return MBEDTLS_ERR_SSL_INVALID_MAC;
@@ -1472,8 +1470,7 @@ static int mbedtls_ssl_decrypt_cbc(
      * so the following check in particular implies that
      * data_len >= minlen + ivlen ( = minlen or 2 * minlen ). */
     if (rec->data_len % transform->ivlen != 0) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                  ") %% ivlen (%" MBEDTLS_PRINTF_SIZET ") != 0",
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) %% ivlen (%zu) != 0",
                                   rec->data_len, transform->ivlen));
         return MBEDTLS_ERR_SSL_INVALID_MAC;
     }
@@ -1553,9 +1550,7 @@ static int mbedtls_ssl_decrypt_cbc(
     } else {
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
         if (rec->data_len < transform->maclen + padlen + 1) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") < maclen (%" MBEDTLS_PRINTF_SIZET
-                                      ") + padlen (%" MBEDTLS_PRINTF_SIZET ")",
+            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < maclen (%zu) + padlen (%zu)",
                                       rec->data_len,
                                       transform->maclen,
                                       padlen + 1));
@@ -1750,8 +1745,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     if (ssl_mode == MBEDTLS_SSL_MODE_STREAM) {
         if (rec->data_len < transform->maclen) {
             MBEDTLS_SSL_DEBUG_MSG(1,
-                                  ("Record too short for MAC:"
-                                   " %" MBEDTLS_PRINTF_SIZET " < %" MBEDTLS_PRINTF_SIZET,
+                                  ("Record too short for MAC: %zu < %zu",
                                    rec->data_len, transform->maclen));
             return MBEDTLS_ERR_SSL_INVALID_MAC;
         }
@@ -1802,10 +1796,8 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         if (rec->data_len < minlen + transform->ivlen ||
             rec->data_len < minlen + transform->maclen + 1) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") < max( ivlen(%" MBEDTLS_PRINTF_SIZET
-                                      "), maclen (%" MBEDTLS_PRINTF_SIZET ") "
-                                                                          "+ 1 ) ( + expl IV )",
+            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen < max(ivlen, maclen + 1)"));
+            MBEDTLS_SSL_DEBUG_MSG(3, ("msglen=%zu ivlen=%zu maclen=%zu",
                                       rec->data_len,
                                       transform->ivlen,
                                       transform->maclen));

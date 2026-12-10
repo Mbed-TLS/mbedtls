@@ -1727,7 +1727,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     size_t padlen = 0;
     mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
 #endif
-    unsigned char *data;
 
 #if !defined(MBEDTLS_DEBUG_C)
     ssl = NULL; /* make sure we don't use it except for debug */
@@ -1743,7 +1742,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
-    data = rec->buf + rec->data_offset;
     ssl_mode = mbedtls_ssl_get_mode_from_transform(transform);
 
 #if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
@@ -1776,8 +1774,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         if (ret != 0) {
             return ret;
         }
-        /* data_offset has changed if the mode uses a dynamic IV */
-        data = rec->buf + rec->data_offset;
         auth_done++;
     } else
 #endif /* MBEDTLS_SSL_HAVE_AEAD */
@@ -1842,8 +1838,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         if (ret != 0) {
             return ret;
         }
-        /* data_offset has changed to account for the IV */
-        data = rec->buf + rec->data_offset;
     } else
 #endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
     {
@@ -1853,7 +1847,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
     MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption",
-                          data, rec->data_len);
+                          rec->buf + rec->data_offset, rec->data_len);
 #endif
 
     /*
@@ -1887,7 +1881,8 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3)
     if (transform->tls_version == MBEDTLS_SSL_VERSION_TLS1_3) {
         /* Remove inner padding and infer true content type. */
-        ret = ssl_parse_inner_plaintext(data, &rec->data_len,
+        ret = ssl_parse_inner_plaintext(rec->buf + rec->data_offset,
+                                        &rec->data_len,
                                         &rec->type);
 
         if (ret != 0) {
@@ -1898,7 +1893,8 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 
 #if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
     if (rec->cid_len != 0) {
-        ret = ssl_parse_inner_plaintext(data, &rec->data_len,
+        ret = ssl_parse_inner_plaintext(rec->buf + rec->data_offset,
+                                        &rec->data_len,
                                         &rec->type);
         if (ret != 0) {
             return MBEDTLS_ERR_SSL_INVALID_RECORD;

@@ -2607,6 +2607,17 @@ find_parent:
             cur_trust_ca = trust_ca;
         }
 
+        /* Count intermediate self-issued (not necessarily self-signed)
+         * certs before searching for the parent, so that they are excluded
+         * from the path-length check against the parent as well (RFC 5280
+         * section 6.1.4(l)). These can occur with some strategies for key
+         * rollover, see [SIRO]. The leaf certificate (chain length 1) is
+         * not counted: it is not part of the path length. */
+        if (ver_chain->len != 1 &&
+            x509_name_cmp(&child->issuer, &child->subject) == 0) {
+            self_cnt++;
+        }
+
         /* Look for a parent in trusted CAs or up the chain */
         ret = x509_crt_find_parent(child, cur_trust_ca, &parent,
                                    &parent_is_trusted, &signature_is_good,
@@ -2630,14 +2641,6 @@ find_parent:
         if (parent == NULL) {
             *flags |= MBEDTLS_X509_BADCERT_NOT_TRUSTED;
             return 0;
-        }
-
-        /* Count intermediate self-issued (not necessarily self-signed) certs.
-         * These can occur with some strategies for key rollover, see [SIRO],
-         * and should be excluded from max_pathlen checks. */
-        if (ver_chain->len != 1 &&
-            x509_name_cmp(&child->issuer, &child->subject) == 0) {
-            self_cnt++;
         }
 
         /* path_cnt is 0 for the first intermediate CA,

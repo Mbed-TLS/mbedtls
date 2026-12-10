@@ -1,0 +1,7 @@
+Bugfix
+   * Fix certificate verification incorrectly rejecting a chain where
+     a self-issued intermediate certificate (issuer equal to subject,
+     for example due to key rollover) appears below a CA with a
+     pathLenConstraint of 0. Such self-issued certificates are not
+     counted against the path length constraint, as required by
+     RFC 5280. Fixes #11129.

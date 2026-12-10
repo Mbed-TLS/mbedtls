@@ -1395,64 +1395,60 @@ static int mbedtls_ssl_decrypt_verify_ciphertext(
     unsigned char *data = rec->buf + rec->data_offset;
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
-    {
-        {
-            psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
+    psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
 
-            MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
+    MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
 
-            /* Update data_len in tandem with add_data.
-             *
-             * The subtraction is safe because of the previous check
-             * data_len >= minlen + maclen + 1.
-             *
-             * Afterwards, we know that data + data_len is followed by at
-             * least maclen Bytes, which justifies the call to
-             * mbedtls_ct_memcmp() below.
-             *
-             * Further, we still know that data_len > minlen */
-            rec->data_len -= transform->maclen;
-            ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                             transform->tls_version,
-                                             transform->taglen);
+    /* Update data_len in tandem with add_data.
+     *
+     * The subtraction is safe because of the previous check
+     * data_len >= minlen + maclen + 1.
+     *
+     * Afterwards, we know that data + data_len is followed by at
+     * least maclen Bytes, which justifies the call to
+     * mbedtls_ct_memcmp() below.
+     *
+     * Further, we still know that data_len > minlen */
+    rec->data_len -= transform->maclen;
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
 
-            /* Calculate expected MAC. */
-            MBEDTLS_SSL_DEBUG_BUF(4, "MAC'd meta-data", add_data,
-                                  add_data_len);
-            status = psa_mac_verify_setup(&operation, transform->psa_mac_dec,
-                                          transform->psa_mac_alg);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
+    /* Calculate expected MAC. */
+    MBEDTLS_SSL_DEBUG_BUF(4, "MAC'd meta-data", add_data,
+                          add_data_len);
+    status = psa_mac_verify_setup(&operation, transform->psa_mac_dec,
+                                  transform->psa_mac_alg);
+    if (status != PSA_SUCCESS) {
+        goto hmac_failed_etm_enabled;
+    }
 
-            status = psa_mac_update(&operation, add_data, add_data_len);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
+    status = psa_mac_update(&operation, add_data, add_data_len);
+    if (status != PSA_SUCCESS) {
+        goto hmac_failed_etm_enabled;
+    }
 
-            status = psa_mac_update(&operation, data, rec->data_len);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
+    status = psa_mac_update(&operation, data, rec->data_len);
+    if (status != PSA_SUCCESS) {
+        goto hmac_failed_etm_enabled;
+    }
 
-            /* Compare expected MAC with MAC at the end of the record. */
-            status = psa_mac_verify_finish(&operation, data + rec->data_len,
-                                           transform->maclen);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
+    /* Compare expected MAC with MAC at the end of the record. */
+    status = psa_mac_verify_finish(&operation, data + rec->data_len,
+                                   transform->maclen);
+    if (status != PSA_SUCCESS) {
+        goto hmac_failed_etm_enabled;
+    }
 
 hmac_failed_etm_enabled:
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            status = psa_mac_abort(&operation);
-            if (ret == 0 && status != PSA_SUCCESS) {
-                ret = PSA_TO_MBEDTLS_ERR(status);
-            }
-            if (ret != 0) {
-                if (ret != MBEDTLS_ERR_SSL_INVALID_MAC) {
-                    MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_hmac_xxx", ret);
-                }
-            }
+    ret = PSA_TO_MBEDTLS_ERR(status);
+    status = psa_mac_abort(&operation);
+    if (ret == 0 && status != PSA_SUCCESS) {
+        ret = PSA_TO_MBEDTLS_ERR(status);
+    }
+    if (ret != 0) {
+        if (ret != MBEDTLS_ERR_SSL_INVALID_MAC) {
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_hmac_xxx", ret);
         }
     }
     return ret;
@@ -1655,78 +1651,76 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
     size_t add_data_len;
     unsigned char *data = rec->buf + rec->data_offset;
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    {
-        unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
-        unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
+    unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
+    unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
 
-        /* For CBC+MAC, If the initial value of padlen was such that
-         * data_len < maclen + padlen + 1, then padlen
-         * got reset to 1, and the initial check
-         * data_len >= minlen + maclen + 1
-         * guarantees that at this point we still
-         * have at least data_len >= maclen.
-         *
-         * If the initial value of padlen was such that
-         * data_len >= maclen + padlen + 1, then we have
-         * subtracted either padlen + 1 (if the padding was correct)
-         * or 0 (if the padding was incorrect) since then,
-         * hence data_len >= maclen in any case.
-         *
-         * For stream ciphers, we checked above that
-         * data_len >= maclen.
-         */
-        rec->data_len -= transform->maclen;
-        ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                         transform->tls_version,
-                                         transform->taglen);
+    /* For CBC+MAC, If the initial value of padlen was such that
+     * data_len < maclen + padlen + 1, then padlen
+     * got reset to 1, and the initial check
+     * data_len >= minlen + maclen + 1
+     * guarantees that at this point we still
+     * have at least data_len >= maclen.
+     *
+     * If the initial value of padlen was such that
+     * data_len >= maclen + padlen + 1, then we have
+     * subtracted either padlen + 1 (if the padding was correct)
+     * or 0 (if the padding was incorrect) since then,
+     * hence data_len >= maclen in any case.
+     *
+     * For stream ciphers, we checked above that
+     * data_len >= maclen.
+     */
+    rec->data_len -= transform->maclen;
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
 
 #if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /*
-         * The next two sizes are the minimum and maximum values of
-         * data_len over all padlen values.
-         *
-         * They're independent of padlen, since we previously did
-         * data_len -= padlen.
-         *
-         * Note that max_len + maclen is never more than the buffer
-         * length, as we previously did in_msglen -= maclen too.
-         */
-        const size_t max_len = rec->data_len + padlen;
-        const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
+    /*
+     * The next two sizes are the minimum and maximum values of
+     * data_len over all padlen values.
+     *
+     * They're independent of padlen, since we previously did
+     * data_len -= padlen.
+     *
+     * Note that max_len + maclen is never more than the buffer
+     * length, as we previously did in_msglen -= maclen too.
+     */
+    const size_t max_len = rec->data_len + padlen;
+    const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
 
-        ret = mbedtls_ct_hmac(transform->psa_mac_dec,
-                              transform->psa_mac_alg,
-                              add_data, add_data_len,
-                              data, rec->data_len, min_len, max_len,
-                              mac_expect);
-        if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
-            goto hmac_failed_etm_disabled;
-        }
+    ret = mbedtls_ct_hmac(transform->psa_mac_dec,
+                          transform->psa_mac_alg,
+                          add_data, add_data_len,
+                          data, rec->data_len, min_len, max_len,
+                          mac_expect);
+    if (ret != 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
+        goto hmac_failed_etm_disabled;
+    }
 
-        mbedtls_ct_memcpy_offset(mac_peer, data,
-                                 rec->data_len,
-                                 min_len, max_len,
-                                 transform->maclen);
+    mbedtls_ct_memcpy_offset(mac_peer, data,
+                             rec->data_len,
+                             min_len, max_len,
+                             transform->maclen);
 #endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
-        MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
 #endif
 
-        if (mbedtls_ct_memcmp(mac_peer, mac_expect,
-                              transform->maclen) != 0) {
+    if (mbedtls_ct_memcmp(mac_peer, mac_expect,
+                          transform->maclen) != 0) {
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
-            MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
+        MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
 #endif
-            *p_correct = MBEDTLS_CT_FALSE;
-        }
+        *p_correct = MBEDTLS_CT_FALSE;
+    }
 
 hmac_failed_etm_disabled:
-        mbedtls_platform_zeroize(mac_peer, transform->maclen);
-        mbedtls_platform_zeroize(mac_expect, transform->maclen);
-    }
+    mbedtls_platform_zeroize(mac_peer, transform->maclen);
+    mbedtls_platform_zeroize(mac_expect, transform->maclen);
     return ret;
 }
 #endif

@@ -1491,17 +1491,12 @@ static int mbedtls_ssl_decrypt_cbc(
         return MBEDTLS_ERR_SSL_INVALID_MAC;
     }
 
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-    /*
-     * Initialize for prepended IV for block cipher in TLS v1.2
-     */
     /* Safe because data_len >= minlen + ivlen = 2 * ivlen. */
     memcpy(transform->iv_dec, data, transform->ivlen);
 
     data += transform->ivlen;
     rec->data_offset += transform->ivlen;
     rec->data_len -= transform->ivlen;
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
 
     /* We still have data_len % ivlen == 0 and data_len >= ivlen here. */
 
@@ -1585,7 +1580,6 @@ static int mbedtls_ssl_decrypt_cbc(
     /* Regardless of the validity of the padding,
      * we have data_len >= padlen here. */
 
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
     /* The padding check involves a series of up to 256
      * consecutive memory reads at the end of the record
      * plaintext buffer. In order to hide the length and
@@ -1620,8 +1614,6 @@ static int mbedtls_ssl_decrypt_cbc(
     }
 #endif
     padlen = mbedtls_ct_size_if_else_0(correct, padlen);
-
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
 
     /* If the padding was found to be invalid, padlen == 0
      * and the subtraction is safe. If the padding was found valid,
@@ -1675,7 +1667,6 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
                                      transform->tls_version,
                                      transform->taglen);
 
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
     /*
      * The next two sizes are the minimum and maximum values of
      * data_len over all padlen values.
@@ -1703,7 +1694,6 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
                              rec->data_len,
                              min_len, max_len,
                              transform->maclen);
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
     MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
@@ -1794,15 +1784,12 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
     if (ssl_mode == MBEDTLS_SSL_MODE_CBC ||
         ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-        size_t minlen = 0;
+        /* The ciphertext is prefixed with the CBC IV. */
+        size_t minlen = transform->ivlen;
 
         /*
          * Check immediate ciphertext sanity
          */
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /* The ciphertext is prefixed with the CBC IV. */
-        minlen += transform->ivlen;
-#endif
 
         /* Size considerations:
          *
@@ -1923,10 +1910,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 
     return 0;
 }
-
-#undef MAC_NONE
-#undef MAC_PLAINTEXT
-#undef MAC_CIPHERTEXT
 
 /*
  * Fill the input message buffer by appending data to it.

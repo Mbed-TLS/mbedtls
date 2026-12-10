@@ -5629,6 +5629,9 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
     unsigned char *buf, *extensions_len;
     size_t buf_len;
     int ret;
+#if defined(MBEDTLS_SSL_ALPN)
+    const char *alpn_protocols[] = { "test", NULL };
+#endif /* MBEDTLS_SSL_ALPN */
 
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
@@ -5640,6 +5643,13 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
     server_options.pk_alg = MBEDTLS_PK_ECDSA;
     server_options.server_min_version = MBEDTLS_SSL_VERSION_TLS1_3;
     server_options.server_max_version = MBEDTLS_SSL_VERSION_TLS1_3;
+#if defined(MBEDTLS_SSL_EARLY_DATA)
+    /* Include early_data in NewSessionTicket when supported. */
+    if (hs_type == MBEDTLS_SSL_HS_NEW_SESSION_TICKET) {
+        server_options.early_data = MBEDTLS_SSL_EARLY_DATA_ENABLED;
+        server_options.max_early_data_size = 1024;
+    }
+#endif /* MBEDTLS_SSL_EARLY_DATA */
 
     switch (hs_type) {
         case MBEDTLS_SSL_HS_CLIENT_HELLO:
@@ -5650,6 +5660,26 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
             TEST_EQUAL(endpoint, MBEDTLS_SSL_IS_CLIENT);
             send_state = receive_state = MBEDTLS_SSL_SERVER_HELLO;
             break;
+        case MBEDTLS_SSL_HS_ENCRYPTED_EXTENSIONS:
+            TEST_EQUAL(endpoint, MBEDTLS_SSL_IS_CLIENT);
+            send_state = receive_state = MBEDTLS_SSL_ENCRYPTED_EXTENSIONS;
+            break;
+        case MBEDTLS_SSL_HS_CERTIFICATE_REQUEST:
+            TEST_EQUAL(endpoint, MBEDTLS_SSL_IS_CLIENT);
+            send_state = receive_state = MBEDTLS_SSL_CERTIFICATE_REQUEST;
+            break;
+        case MBEDTLS_SSL_HS_CERTIFICATE:
+            send_state = receive_state = endpoint == MBEDTLS_SSL_IS_CLIENT ?
+                                         MBEDTLS_SSL_SERVER_CERTIFICATE :
+                                         MBEDTLS_SSL_CLIENT_CERTIFICATE;
+            break;
+#if defined(MBEDTLS_SSL_SESSION_TICKETS)
+        case MBEDTLS_SSL_HS_NEW_SESSION_TICKET:
+            TEST_EQUAL(endpoint, MBEDTLS_SSL_IS_CLIENT);
+            send_state = MBEDTLS_SSL_TLS1_3_NEW_SESSION_TICKET;
+            receive_state = MBEDTLS_SSL_HANDSHAKE_OVER;
+            break;
+#endif /* MBEDTLS_SSL_SESSION_TICKETS */
         default:
             TEST_FAIL("unexpected handshake message type");
     }
@@ -5664,7 +5694,20 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
         TEST_EQUAL(mbedtls_test_ssl_endpoint_init(&server_ep,
                                                   MBEDTLS_SSL_IS_SERVER,
                                                   &server_options), 0);
-
+#if defined(MBEDTLS_SSL_ALPN)
+        TEST_EQUAL(mbedtls_ssl_conf_alpn_protocols(&client_ep.conf,
+                                                    alpn_protocols), 0);
+        TEST_EQUAL(mbedtls_ssl_conf_alpn_protocols(&server_ep.conf,
+                                                    alpn_protocols), 0);
+#endif /* MBEDTLS_SSL_ALPN */
+#if defined(MBEDTLS_SSL_SESSION_TICKETS)
+        if (hs_type == MBEDTLS_SSL_HS_NEW_SESSION_TICKET) {
+            mbedtls_ssl_conf_session_tickets_cb(&server_ep.conf,
+                                                mbedtls_test_ticket_write,
+                                                mbedtls_test_ticket_parse, NULL);
+            mbedtls_ssl_conf_new_session_tickets(&server_ep.conf, 1);
+        }
+#endif /* MBEDTLS_SSL_SESSION_TICKETS */
         TEST_EQUAL(mbedtls_test_mock_socket_connect(&client_ep.socket,
                                                      &server_ep.socket, 4096), 0);
         receiver = endpoint == MBEDTLS_SSL_IS_CLIENT ? &client_ep.ssl : &server_ep.ssl;
@@ -5682,10 +5725,33 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
 
         TEST_EQUAL(mbedtls_test_ssl_tls13_locate_extensions(hs_type, buf, buf_len,
                                             &extensions_len), 0);
+        if (extensions_len == NULL) {
+            break; /* Empty certificate list. */
+        }
+        size_t original_extensions_len = MBEDTLS_GET_UINT16_BE(extensions_len, 0);
         TEST_EQUAL(tls13_duplicate_extension(receiver, extensions_len,
                                               extension_index, &extension_count), 0);
         if (extension_count != 0) {
-            ret = mbedtls_ssl_handshake_step(receiver);
+            if (hs_type == MBEDTLS_SSL_HS_CERTIFICATE) {
+                /* The list length follows certificate_request_context. The
+                 * locator has already checked the message layout. */
+                unsigned char *certificate_list_len = buf + 1 + buf[0];
+                size_t added_len = MBEDTLS_GET_UINT16_BE(extensions_len, 0) -
+                                   original_extensions_len;
+                size_t list_len = MBEDTLS_GET_UINT24_BE(certificate_list_len, 0);
+                TEST_LE_U(list_len + added_len, 0xffffffu);
+                MBEDTLS_PUT_UINT24_BE(list_len + added_len, certificate_list_len, 0);
+            }
+            if (hs_type == MBEDTLS_SSL_HS_NEW_SESSION_TICKET) {
+                /* Dispatch a post-handshake message through the normal read path. */
+                unsigned char scratch;
+                ret = mbedtls_ssl_read(receiver, &scratch, 1);
+                if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
+                    ret = mbedtls_ssl_handshake_step(receiver);
+                }
+            } else {
+                ret = mbedtls_ssl_handshake_step(receiver);
+            }
             TEST_EQUAL(ret, MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER);
             TEST_EQUAL(receiver->alert_type, MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER);
         }

@@ -1311,6 +1311,13 @@ static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
     }
     rec->data_len -= transform->taglen;
 
+    unsigned char *data = rec->buf + rec->data_offset;
+#if defined(MBEDTLS_DEBUG_C)
+    /* Based on the check above, there are transform->taglen bytes
+     * available at tag. */
+    unsigned char *tag = data + rec->data_len;
+#endif /* MBEDTLS_DEBUG_C */
+
     /*
      * Prepare nonce from dynamic and static parts.
      */
@@ -1333,17 +1340,8 @@ static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
     MBEDTLS_SSL_DEBUG_BUF(4, "additional data used for AEAD",
                           add_data, add_data_len);
 
-    unsigned char *data = rec->buf + rec->data_offset;
-
-    /* Because of the check above, we know that there are
-     * explicit_iv_len Bytes preceding data, and taglen
-     * bytes following data + data_len. This justifies
-     * the debug message and the invocation of
-     * mbedtls_cipher_auth_decrypt_ext() below. */
-
     MBEDTLS_SSL_DEBUG_BUF(4, "IV used", iv, transform->ivlen);
-    MBEDTLS_SSL_DEBUG_BUF(4, "TAG used", data + rec->data_len,
-                          transform->taglen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "TAG used", tag, transform->taglen);
 
     /*
      * Decrypt and authenticate
@@ -1389,17 +1387,15 @@ static int mbedtls_ssl_decrypt_verify_ciphertext(
 
     MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
 
-    /* Update data_len in tandem with add_data.
-     *
-     * The subtraction is safe because of the previous check
-     * data_len >= minlen + maclen + 1.
-     *
-     * Afterwards, we know that data + data_len is followed by at
-     * least maclen Bytes, which justifies the call to
-     * mbedtls_ct_memcmp() below.
-     *
-     * Further, we still know that data_len > minlen */
+    if (rec->data_len < transform->maclen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < maclen (%zu)",
+                                  rec->data_len, transform->maclen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
     rec->data_len -= transform->maclen;
+    /* Based on the check above, there are transform->maclen bytes
+     * available at mac. */
+    unsigned char *mac = data + rec->data_len;
 
     unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
     size_t add_data_len;
@@ -1427,8 +1423,7 @@ static int mbedtls_ssl_decrypt_verify_ciphertext(
     }
 
     /* Compare expected MAC with MAC at the end of the record. */
-    status = psa_mac_verify_finish(&operation, data + rec->data_len,
-                                   transform->maclen);
+    status = psa_mac_verify_finish(&operation, mac, transform->maclen);
     if (status != PSA_SUCCESS) {
         goto exit;
     }
@@ -1462,17 +1457,24 @@ static int mbedtls_ssl_decrypt_cbc_op(
     /*
      * Check length sanity
      */
+    if (rec->data_len < 2 * transform->ivlen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < 2 * ivlen (%zu)",
+                                  rec->data_len, transform->ivlen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
 
-    /* We know from above that data_len > minlen >= 0,
-     * so the following check in particular implies that
-     * data_len >= minlen + ivlen ( = minlen or 2 * minlen ). */
+    /* The IV length is the block cipher's block size.
+     * Check that we have a whole number of blocks.
+     * Thanks to the length check above, we now know that there is
+     * at least one block.
+     */
     if (rec->data_len % transform->ivlen != 0) {
         MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) %% ivlen (%zu) != 0",
                                   rec->data_len, transform->ivlen));
         return MBEDTLS_ERR_SSL_INVALID_MAC;
     }
 
-    /* Safe because data_len >= minlen + ivlen = 2 * ivlen. */
+    /* Safe because data_len >= 2 * ivlen. */
     memcpy(transform->iv_dec, rec->buf + rec->data_offset, transform->ivlen);
     rec->data_offset += transform->ivlen;
     rec->data_len -= transform->ivlen;
@@ -1548,10 +1550,16 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
     mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
     unsigned char *const data = rec->buf + rec->data_offset;
 
-    /* Safe since data_len >= minlen + maclen + 1, so after having
-     * subtracted at most minlen and maclen up to this point,
-     * data_len > 0 (because of data_len % ivlen == 0, it's actually
-     * >= ivlen ). */
+    if (rec->data_len == 0) {
+        /* This shouldn't happen because mbedtls_ssl_decrypt_cbc_op()
+         * insists on having at least one block. But check here for
+         * robustness. */
+        MBEDTLS_SSL_DEBUG_MSG(1, ("Empty plaintext found when expected to peel off the padding"));
+        *p_padlen = 0;
+        *p_correct = MBEDTLS_CT_FALSE;
+        return;
+    }
+
     padlen = data[rec->data_len - 1];
 
     if (auth_done == 1) {
@@ -1656,7 +1664,12 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
      * or 0 (if the padding was incorrect) since then,
      * hence data_len >= maclen in any case.
      *
-     * For stream ciphers, we checked above that
+     * Note that we are not allowed to check again naively here,
+     * because at this point, rec->data_len is sensitive: revealing
+     * it would reveal the amount of padding, and thus would contribute
+     * to a padding oracle.
+     *
+     * For the null cipher, we checked in mbedtls_ssl_decrypt_buf() that
      * data_len >= maclen.
      */
     rec->data_len -= transform->maclen;

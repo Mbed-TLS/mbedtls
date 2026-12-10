@@ -28,10 +28,10 @@ void ssl_crypt_record(int cipher_type, int hash_id,
     int ret;
     int num_records = 40;
     mbedtls_ssl_context ssl; /* ONLY for debugging */
-
     mbedtls_ssl_transform t0, t1;
     unsigned char *buf = NULL;
     unsigned char *buf_backup = NULL;
+    unsigned char iv_backup[sizeof(t0.iv_enc)];
     size_t const buflen = 512;
     mbedtls_record rec, rec_backup;
 
@@ -44,8 +44,8 @@ void ssl_crypt_record(int cipher_type, int hash_id,
                                             etm, tag_mode, ver,
                                             (size_t) cid0_len,
                                             (size_t) cid1_len);
-
     TEST_EQUAL(ret,  0);
+    int const using_cbc = (t0.psa_alg == PSA_ALG_CBC_NO_PADDING);
 
     TEST_CALLOC(buf, buflen);
     TEST_CALLOC(buf_backup, buflen);
@@ -95,6 +95,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
         rec_backup = rec;
         rec_backup.buf = buf_backup;
         memcpy(buf_backup, buf, buflen);
+        memcpy(iv_backup, t_enc->iv_enc, sizeof(t_enc->iv_enc));
 
         /* Encrypt record */
         ret = mbedtls_ssl_encrypt_buf(&ssl, t_enc, &rec);
@@ -122,6 +123,16 @@ void ssl_crypt_record(int cipher_type, int hash_id,
         }
 #endif /* MBEDTLS_SSL_PROTO_TLS1_3 */
 
+        /* mbedtls_ssl_encrypt_buf() updates the IV in the transform
+         * for CBC, and reads or ignores it otherwise. */
+        if (using_cbc) {
+            TEST_ASSERT(memcmp(t_enc->iv_enc, iv_backup, t_enc->ivlen) != 0);
+        } else {
+            TEST_MEMORY_COMPARE(t_enc->iv_enc, sizeof(t_enc->iv_enc),
+                                iv_backup, sizeof(iv_backup));
+        }
+        memcpy(iv_backup, t_dec->iv_dec, sizeof(t_dec->iv_dec));
+
         /* Decrypt record with t_dec */
         ret = mbedtls_ssl_decrypt_buf(&ssl, t_dec, &rec);
         TEST_EQUAL(ret,  0);
@@ -135,6 +146,12 @@ void ssl_crypt_record(int cipher_type, int hash_id,
         TEST_EQUAL(rec.data_offset,  rec_backup.data_offset);
         TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
                             rec_backup.buf + rec_backup.data_offset, rec_backup.data_len);
+        if (using_cbc) {
+            TEST_ASSERT(memcmp(t_dec->iv_dec, iv_backup, t_dec->ivlen) != 0);
+        } else {
+            TEST_MEMORY_COMPARE(t_dec->iv_dec, sizeof(t_dec->iv_dec),
+                                iv_backup, sizeof(iv_backup));
+        }
     }
 
 exit:

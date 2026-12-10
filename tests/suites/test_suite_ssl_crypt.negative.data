@@ -1,20 +1,52 @@
 # Focus on bad inputs to mbedtls_ssl_decrypt_buf()
 
-Decrypt null cipher, MD5
+Decrypt null cipher, MD5, empty plaintext
 depends_on:PSA_WANT_ALG_MD5
-ssl_decrypt_null:MBEDTLS_MD_MD5
+ssl_decrypt_null:MBEDTLS_MD_MD5:0
 
-Decrypt null cipher, SHA-1
+Decrypt null cipher, MD5, 3-byte plaintext
+depends_on:PSA_WANT_ALG_MD5
+ssl_decrypt_null:MBEDTLS_MD_MD5:3
+
+Decrypt null cipher, MD5, 257-byte plaintext
+depends_on:PSA_WANT_ALG_MD5
+ssl_decrypt_null:MBEDTLS_MD_MD5:257
+
+Decrypt null cipher, SHA-1, empty plaintext
 depends_on:PSA_WANT_ALG_SHA_1
-ssl_decrypt_null:MBEDTLS_MD_SHA1
+ssl_decrypt_null:MBEDTLS_MD_SHA1:0
 
-Decrypt null cipher, SHA-256
+Decrypt null cipher, SHA-1, 3-byte plaintext
+depends_on:PSA_WANT_ALG_SHA_1
+ssl_decrypt_null:MBEDTLS_MD_SHA1:3
+
+Decrypt null cipher, SHA-1, 257-byte plaintext
+depends_on:PSA_WANT_ALG_SHA_1
+ssl_decrypt_null:MBEDTLS_MD_SHA1:257
+
+Decrypt null cipher, SHA-256, empty plaintext
 depends_on:PSA_WANT_ALG_SHA_256
-ssl_decrypt_null:MBEDTLS_MD_SHA256
+ssl_decrypt_null:MBEDTLS_MD_SHA256:0
 
-Decrypt null cipher, SHA-384
+Decrypt null cipher, SHA-256, 3-byte plaintext
+depends_on:PSA_WANT_ALG_SHA_256
+ssl_decrypt_null:MBEDTLS_MD_SHA256:3
+
+Decrypt null cipher, SHA-256, 257-byte plaintext
+depends_on:PSA_WANT_ALG_SHA_256
+ssl_decrypt_null:MBEDTLS_MD_SHA256:257
+
+Decrypt null cipher, SHA-384, empty plaintext
 depends_on:PSA_WANT_ALG_SHA_384
-ssl_decrypt_null:MBEDTLS_MD_SHA384
+ssl_decrypt_null:MBEDTLS_MD_SHA384:0
+
+Decrypt null cipher, SHA-384, 3-byte plaintext
+depends_on:PSA_WANT_ALG_SHA_384
+ssl_decrypt_null:MBEDTLS_MD_SHA384:3
+
+Decrypt null cipher, SHA-384, 257-byte plaintext
+depends_on:PSA_WANT_ALG_SHA_384
+ssl_decrypt_null:MBEDTLS_MD_SHA384:257
 
 Decrypt CBC !EtM, AES MD5 !trunc, empty plaintext, minpad
 depends_on:PSA_WANT_KEY_TYPE_AES:PSA_WANT_ALG_CBC_NO_PADDING:PSA_WANT_ALG_MD5

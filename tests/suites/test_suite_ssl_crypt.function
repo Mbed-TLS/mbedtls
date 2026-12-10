@@ -410,7 +410,7 @@ exit:
 /* END_CASE */
 
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_NULL_CIPHERSUITES */
-void ssl_decrypt_null(int hash_id)
+void ssl_decrypt_null(int hash_id, int plaintext_length)
 {
     mbedtls_ssl_transform transform_in, transform_out;
     mbedtls_ssl_transform_init(&transform_in);
@@ -433,8 +433,7 @@ void ssl_decrypt_null(int hash_id)
     mbedtls_ssl_write_version(rec_good.ver,
                               MBEDTLS_SSL_TRANSPORT_STREAM,
                               version);
-    /* We need to tell the compiler that we meant to leave out the null character. */
-    const char sample_plaintext[3] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING = "ABC";
+    unsigned char *plaintext = NULL;
     mbedtls_ssl_context ssl;
     mbedtls_ssl_init(&ssl);
     uint8_t *buf = NULL;
@@ -446,11 +445,17 @@ void ssl_decrypt_null(int hash_id)
                                                  version,
                                                  0, 0), 0);
 
-    const size_t plaintext_length = sizeof(sample_plaintext);
+    TEST_CALLOC(plaintext, plaintext_length);
+    for (int i = 0; i < plaintext_length; i++) {
+        plaintext[i] = (unsigned char) i;
+    }
+
     rec_good.buf_len = plaintext_length + transform_in.maclen;
     rec_good.data_len = plaintext_length;
     TEST_CALLOC(rec_good.buf, rec_good.buf_len);
-    memcpy(rec_good.buf, sample_plaintext, plaintext_length);
+    if (plaintext_length != 0) {
+        memcpy(rec_good.buf, plaintext, plaintext_length);
+    }
     TEST_EQUAL(mbedtls_test_ssl_prepare_record_mac(&rec_good,
                                                    &transform_out), 0);
 
@@ -460,7 +465,7 @@ void ssl_decrypt_null(int hash_id)
     TEST_EQUAL(rec.type, rec_good.type);
     TEST_EQUAL(rec.data_offset, rec_good.data_offset);
     TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
-                        sample_plaintext, plaintext_length);
+                        plaintext, plaintext_length);
 
     /* Change any one byte of the plaintext or MAC. The MAC will be wrong. */
     TEST_CALLOC(buf, rec.buf_len);
@@ -517,6 +522,7 @@ exit:
     mbedtls_free(rec_good.buf);
     mbedtls_ssl_free(&ssl);
     mbedtls_free(buf);
+    mbedtls_free(plaintext);
     MD_OR_USE_PSA_DONE();
 }
 /* END_CASE */

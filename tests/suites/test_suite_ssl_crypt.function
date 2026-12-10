@@ -315,6 +315,100 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_DTLS_CONNECTION_ID:PSA_WANT_ALG_SHA_256 */
+void ssl_crypt_cid(int cipher_type, int etm, int cid0_len, int cid1_len)
+{
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_transform t0, t1;
+    unsigned char *buf = NULL;
+    unsigned char *encrypted_buf = NULL;
+    const size_t buflen = 512;
+    const unsigned char plaintext[] = { 1, 2, 3, 4, 5 };
+    mbedtls_record rec, encrypted;
+
+    mbedtls_ssl_init(&ssl);
+    mbedtls_ssl_transform_init(&t0);
+    mbedtls_ssl_transform_init(&t1);
+    MD_OR_USE_PSA_INIT();
+
+    TEST_EQUAL(mbedtls_test_ssl_build_transforms(&t0, &t1,
+                                                 cipher_type, MBEDTLS_MD_SHA256,
+                                                 etm, 0,
+                                                 MBEDTLS_SSL_VERSION_TLS1_2,
+                                                 (size_t) cid0_len,
+                                                 (size_t) cid1_len), 0);
+    TEST_CALLOC(buf, buflen);
+    TEST_CALLOC(encrypted_buf, buflen);
+
+    memset(&rec, 0, sizeof(rec));
+    memset(buf, 0, buflen);
+    rec.buf = buf;
+    rec.buf_len = buflen;
+    rec.data_offset = 16;
+    rec.data_len = sizeof(plaintext);
+    rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_DATAGRAM,
+                              MBEDTLS_SSL_VERSION_TLS1_2);
+    memcpy(buf + rec.data_offset, plaintext, sizeof(plaintext));
+
+    TEST_EQUAL(mbedtls_ssl_encrypt_buf(&ssl, &t1, &rec), 0);
+    TEST_EQUAL(rec.cid_len, t0.in_cid_len);
+    encrypted = rec;
+    memcpy(encrypted_buf, buf, buflen);
+
+    /* Matching CID. */
+    TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t0, &rec), 0);
+    TEST_EQUAL(rec.type, MBEDTLS_SSL_MSG_APPLICATION_DATA);
+    TEST_EQUAL(rec.data_len, sizeof(plaintext));
+    TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                        plaintext, sizeof(plaintext));
+
+    /* Restore the ciphertext before each retry: outputs on decryption
+     * failure are unspecified. */
+    rec = encrypted;
+    memcpy(buf, encrypted_buf, buflen);
+
+    /* Missing CID, or unexpected CID when none is used. */
+    rec.cid_len = rec.cid_len == 0 ? 4 : 0;
+    if (rec.cid_len != 0) {
+        memset(rec.cid, 0, rec.cid_len);
+    }
+    TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t0, &rec),
+               MBEDTLS_ERR_SSL_UNEXPECTED_CID);
+
+    if (encrypted.cid_len != 0) {
+        /* A shorter CID with a matching prefix. */
+        rec = encrypted;
+        memcpy(buf, encrypted_buf, buflen);
+        --rec.cid_len;
+        TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t0, &rec),
+                   MBEDTLS_ERR_SSL_UNEXPECTED_CID);
+
+        /* Same length, wrong first byte. */
+        rec = encrypted;
+        memcpy(buf, encrypted_buf, buflen);
+        rec.cid[0] ^= 1;
+        TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t0, &rec),
+                   MBEDTLS_ERR_SSL_UNEXPECTED_CID);
+
+        /* Same length, wrong last byte. */
+        rec = encrypted;
+        memcpy(buf, encrypted_buf, buflen);
+        rec.cid[rec.cid_len - 1] ^= 1;
+        TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t0, &rec),
+                   MBEDTLS_ERR_SSL_UNEXPECTED_CID);
+    }
+
+exit:
+    mbedtls_ssl_free(&ssl);
+    mbedtls_ssl_transform_free(&t0);
+    mbedtls_ssl_transform_free(&t1);
+    mbedtls_free(buf);
+    mbedtls_free(encrypted_buf);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_NULL_CIPHERSUITES */
 void ssl_decrypt_null(int hash_id)
 {

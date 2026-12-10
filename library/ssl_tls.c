@@ -61,6 +61,7 @@ void mbedtls_ssl_reset_chk_buf_ptr_fail_args(void)
     memset(&chk_buf_ptr_fail_args, 0, sizeof(chk_buf_ptr_fail_args));
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_cmp_chk_buf_ptr_fail_args(mbedtls_ssl_chk_buf_ptr_args *args)
 {
     return (chk_buf_ptr_fail_args.cur  != args->cur) ||
@@ -219,6 +220,7 @@ static unsigned int ssl_mfl_code_to_length(int mfl)
 }
 #endif /* MBEDTLS_SSL_MAX_FRAGMENT_LENGTH */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_session_copy(mbedtls_ssl_session *dst,
                              const mbedtls_ssl_session *src)
 {
@@ -821,6 +823,7 @@ void mbedtls_ssl_optimize_checksum(mbedtls_ssl_context *ssl,
     }
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_add_hs_hdr_to_checksum(mbedtls_ssl_context *ssl,
                                        unsigned hs_type,
                                        size_t total_hs_len)
@@ -836,6 +839,7 @@ int mbedtls_ssl_add_hs_hdr_to_checksum(mbedtls_ssl_context *ssl,
     return ssl->handshake->update_checksum(ssl, hs_hdr, sizeof(hs_hdr));
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_add_hs_msg_to_checksum(mbedtls_ssl_context *ssl,
                                        unsigned hs_type,
                                        unsigned char const *msg,
@@ -849,6 +853,7 @@ int mbedtls_ssl_add_hs_msg_to_checksum(mbedtls_ssl_context *ssl,
     return ssl->handshake->update_checksum(ssl, msg, msg_len);
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_reset_checksum(mbedtls_ssl_context *ssl)
 {
 #if defined(PSA_WANT_ALG_SHA_256) || \
@@ -1366,6 +1371,7 @@ void mbedtls_ssl_session_reset_msg_layer(mbedtls_ssl_context *ssl,
 #endif /* MBEDTLS_SSL_PROTO_TLS1_3 */
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_session_reset_int(mbedtls_ssl_context *ssl, int partial)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -1904,6 +1910,7 @@ int mbedtls_ssl_set_hs_ecjpake_password_opaque(mbedtls_ssl_context *ssl,
 #endif /* MBEDTLS_KEY_EXCHANGE_ECJPAKE_ENABLED */
 
 #if defined(MBEDTLS_SSL_HANDSHAKE_WITH_PSK_ENABLED)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_conf_has_static_psk(mbedtls_ssl_config const *conf)
 {
     if (conf->psk_identity     == NULL ||
@@ -4404,6 +4411,7 @@ static int ssl_write_hello_request(mbedtls_ssl_context *ssl)
  * If the handshake doesn't complete due to waiting for I/O, it will continue
  * during the next calls to mbedtls_ssl_renegotiate() or mbedtls_ssl_read() respectively.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_start_renegotiation(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -5845,6 +5853,7 @@ unsigned char mbedtls_ssl_hash_from_md_alg(int md)
  * Check if a curve proposed by the peer is in our list.
  * Return 0 if we're willing to use it, -1 otherwise.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_check_curve_tls_id(const mbedtls_ssl_context *ssl, uint16_t tls_id)
 {
     const uint16_t *group_list = ssl->conf->group_list;
@@ -5961,6 +5970,7 @@ const char *mbedtls_ssl_get_curve_name_from_tls_id(uint16_t tls_id)
 }
 #endif
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_get_handshake_transcript(mbedtls_ssl_context *ssl,
                                          const mbedtls_md_type_t md,
                                          unsigned char *dst,
@@ -6049,6 +6059,7 @@ exit:
  * `SignatureScheme` field of TLS 1.3
  *
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_parse_sig_alg_ext(mbedtls_ssl_context *ssl,
                                   const unsigned char *buf,
                                   const unsigned char *end)
@@ -6548,6 +6559,7 @@ static int ssl_compute_master(mbedtls_ssl_handshake_params *handshake,
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_derive_keys(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -6628,6 +6640,7 @@ int mbedtls_ssl_derive_keys(mbedtls_ssl_context *ssl)
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_set_calc_verify_md(mbedtls_ssl_context *ssl, int md)
 {
     switch (md) {
@@ -6707,6 +6720,7 @@ MBEDTLS_CHECK_RETURN_CRITICAL
 static int ssl_write_hello_request(mbedtls_ssl_context *ssl);
 
 #if defined(MBEDTLS_SSL_PROTO_DTLS)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_resend_hello_request(mbedtls_ssl_context *ssl)
 {
     /* If renegotiation is not enforced, retransmit until we would reach max
@@ -6736,6 +6750,7 @@ int mbedtls_ssl_resend_hello_request(mbedtls_ssl_context *ssl)
  */
 #if !defined(MBEDTLS_KEY_EXCHANGE_WITH_CERT_ENABLED)
 /* No certificate support -> dummy functions */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_certificate(mbedtls_ssl_context *ssl)
 {
     const mbedtls_ssl_ciphersuite_t *ciphersuite_info =
@@ -6753,6 +6768,7 @@ int mbedtls_ssl_write_certificate(mbedtls_ssl_context *ssl)
     return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_parse_certificate(mbedtls_ssl_context *ssl)
 {
     const mbedtls_ssl_ciphersuite_t *ciphersuite_info =
@@ -6773,6 +6789,7 @@ int mbedtls_ssl_parse_certificate(mbedtls_ssl_context *ssl)
 #else /* MBEDTLS_KEY_EXCHANGE_WITH_CERT_ENABLED */
 /* Some certificate support -> implement write and parse */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_certificate(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_SSL_FEATURE_UNAVAILABLE;
@@ -7168,6 +7185,7 @@ static int ssl_remember_peer_pubkey(mbedtls_ssl_context *ssl,
 }
 #endif /* !MBEDTLS_SSL_KEEP_PEER_CERTIFICATE */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_parse_certificate(mbedtls_ssl_context *ssl)
 {
     int ret = 0;
@@ -7484,6 +7502,7 @@ void mbedtls_ssl_handshake_wrapup(mbedtls_ssl_context *ssl)
     MBEDTLS_SSL_DEBUG_MSG(3, ("<= handshake wrapup"));
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_finished(mbedtls_ssl_context *ssl)
 {
     int ret;
@@ -7599,6 +7618,7 @@ int mbedtls_ssl_write_finished(mbedtls_ssl_context *ssl)
 
 #define SSL_MAX_HASH_LEN 12
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_parse_finished(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -8188,6 +8208,7 @@ int mbedtls_psa_ecjpake_write_round(
 }
 #endif /* MBEDTLS_KEY_EXCHANGE_ECJPAKE_ENABLED */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_get_key_exchange_md_tls1_2(mbedtls_ssl_context *ssl,
                                            unsigned char *hash, size_t *hashlen,
                                            unsigned char *data, size_t data_len,
@@ -8303,6 +8324,7 @@ unsigned int mbedtls_ssl_tls12_get_preferred_hash_for_sig_alg(
 
 #endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_validate_ciphersuite(
     const mbedtls_ssl_context *ssl,
     const mbedtls_ssl_ciphersuite_t *suite_info,
@@ -8382,6 +8404,7 @@ int mbedtls_ssl_validate_ciphersuite(
  * `SignatureScheme` field of TLS 1.3
  *
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_sig_alg_ext(mbedtls_ssl_context *ssl, unsigned char *buf,
                                   const unsigned char *end, size_t *out_len)
 {
@@ -8630,6 +8653,7 @@ int mbedtls_ssl_parse_alpn_ext(mbedtls_ssl_context *ssl,
     return MBEDTLS_ERR_SSL_NO_APPLICATION_PROTOCOL;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_alpn_ext(mbedtls_ssl_context *ssl,
                                unsigned char *buf,
                                unsigned char *end,
@@ -8679,6 +8703,7 @@ int mbedtls_ssl_write_alpn_ext(mbedtls_ssl_context *ssl,
     defined(MBEDTLS_SSL_SESSION_TICKETS) && \
     defined(MBEDTLS_SSL_SERVER_NAME_INDICATION) && \
     defined(MBEDTLS_SSL_CLI_C)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_session_set_hostname(mbedtls_ssl_session *session,
                                      const char *hostname)
 {
@@ -8723,6 +8748,7 @@ int mbedtls_ssl_session_set_hostname(mbedtls_ssl_session *session,
 
 #if defined(MBEDTLS_SSL_SRV_C) && defined(MBEDTLS_SSL_EARLY_DATA) && \
     defined(MBEDTLS_SSL_ALPN)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_session_set_ticket_alpn(mbedtls_ssl_session *session,
                                         const char *alpn)
 {
@@ -8758,6 +8784,7 @@ int mbedtls_ssl_session_set_ticket_alpn(mbedtls_ssl_session *session,
  * The following functions are used by 1.2 and 1.3, client and server.
  */
 #if defined(MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_check_cert_usage(const mbedtls_x509_crt *cert,
                                  const mbedtls_ssl_ciphersuite_t *ciphersuite,
                                  int recv_endpoint,
@@ -8848,6 +8875,7 @@ static int get_hostname_for_verification(mbedtls_ssl_context *ssl,
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_verify_certificate(mbedtls_ssl_context *ssl,
                                    int authmode,
                                    mbedtls_x509_crt *chain,

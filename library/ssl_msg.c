@@ -1380,6 +1380,85 @@ static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
 }
 #endif
 
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
+static int mbedtls_ssl_decrypt_verify_ciphertext(
+    mbedtls_ssl_context const *ssl,
+    const mbedtls_ssl_transform *transform,
+    mbedtls_record *rec)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len;
+    unsigned char *data = rec->buf + rec->data_offset;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    {
+        {
+            psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
+
+            MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
+
+            /* Update data_len in tandem with add_data.
+             *
+             * The subtraction is safe because of the previous check
+             * data_len >= minlen + maclen + 1.
+             *
+             * Afterwards, we know that data + data_len is followed by at
+             * least maclen Bytes, which justifies the call to
+             * mbedtls_ct_memcmp() below.
+             *
+             * Further, we still know that data_len > minlen */
+            rec->data_len -= transform->maclen;
+            ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                             transform->tls_version,
+                                             transform->taglen);
+
+            /* Calculate expected MAC. */
+            MBEDTLS_SSL_DEBUG_BUF(4, "MAC'd meta-data", add_data,
+                                  add_data_len);
+            status = psa_mac_verify_setup(&operation, transform->psa_mac_dec,
+                                          transform->psa_mac_alg);
+            if (status != PSA_SUCCESS) {
+                goto hmac_failed_etm_enabled;
+            }
+
+            status = psa_mac_update(&operation, add_data, add_data_len);
+            if (status != PSA_SUCCESS) {
+                goto hmac_failed_etm_enabled;
+            }
+
+            status = psa_mac_update(&operation, data, rec->data_len);
+            if (status != PSA_SUCCESS) {
+                goto hmac_failed_etm_enabled;
+            }
+
+            /* Compare expected MAC with MAC at the end of the record. */
+            status = psa_mac_verify_finish(&operation, data + rec->data_len,
+                                           transform->maclen);
+            if (status != PSA_SUCCESS) {
+                goto hmac_failed_etm_enabled;
+            }
+
+hmac_failed_etm_enabled:
+            ret = PSA_TO_MBEDTLS_ERR(status);
+            status = psa_mac_abort(&operation);
+            if (ret == 0 && status != PSA_SUCCESS) {
+                ret = PSA_TO_MBEDTLS_ERR(status);
+            }
+            if (ret != 0) {
+                if (ret != MBEDTLS_ERR_SSL_INVALID_MAC) {
+                    MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_hmac_xxx", ret);
+                }
+            }
+        }
+    }
+    return ret;
+}
+#endif
+
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
@@ -1506,64 +1585,11 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
 #if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
         if (ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-            psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
-
-            MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
-
-            /* Update data_len in tandem with add_data.
-             *
-             * The subtraction is safe because of the previous check
-             * data_len >= minlen + maclen + 1.
-             *
-             * Afterwards, we know that data + data_len is followed by at
-             * least maclen Bytes, which justifies the call to
-             * mbedtls_ct_memcmp() below.
-             *
-             * Further, we still know that data_len > minlen */
-            rec->data_len -= transform->maclen;
-            ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                             transform->tls_version,
-                                             transform->taglen);
-
-            /* Calculate expected MAC. */
-            MBEDTLS_SSL_DEBUG_BUF(4, "MAC'd meta-data", add_data,
-                                  add_data_len);
-            status = psa_mac_verify_setup(&operation, transform->psa_mac_dec,
-                                          transform->psa_mac_alg);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-
-            status = psa_mac_update(&operation, add_data, add_data_len);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-
-            status = psa_mac_update(&operation, data, rec->data_len);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-
-            /* Compare expected MAC with MAC at the end of the record. */
-            status = psa_mac_verify_finish(&operation, data + rec->data_len,
-                                           transform->maclen);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-            auth_done++;
-
-hmac_failed_etm_enabled:
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            status = psa_mac_abort(&operation);
-            if (ret == 0 && status != PSA_SUCCESS) {
-                ret = PSA_TO_MBEDTLS_ERR(status);
-            }
+            ret = mbedtls_ssl_decrypt_verify_ciphertext(ssl, transform, rec);
             if (ret != 0) {
-                if (ret != MBEDTLS_ERR_SSL_INVALID_MAC) {
-                    MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_hmac_xxx", ret);
-                }
                 return ret;
             }
+            auth_done++;
         }
 #endif /* MBEDTLS_SSL_ENCRYPT_THEN_MAC */
 

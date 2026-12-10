@@ -5588,33 +5588,70 @@ exit:
 /* END_CASE */
 
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3 */
-void tls13_check_received_extension_duplicate()
+void tls13_check_received_extension_duplicate(int hs_type,
+                                             int allowed_extensions_mask)
 {
-    int ret;
     mbedtls_ssl_context ssl;
     mbedtls_ssl_handshake_params *handshake = NULL;
 
     mbedtls_ssl_init(&ssl);
-
     handshake = mbedtls_calloc(1, sizeof(*handshake));
     TEST_ASSERT(handshake != NULL);
-
     ssl.handshake = handshake;
 
-    /* Simulate that SERVERNAME was already seen, then reprocess it. */
-    handshake->received_extensions = MBEDTLS_SSL_EXT_MASK(SERVERNAME);
+    /* Include all recognized types, even when their features are disabled.
+     * Unknown types share one mask bit, so one representative is sufficient.
+     * Simulate an offer so response messages reach duplicate checking. */
+    for (unsigned int extension_type = 0; extension_type <= UINT16_MAX;
+         extension_type++) {
+        int recognized = mbedtls_ssl_get_extension_id(extension_type) !=
+                         MBEDTLS_SSL_EXT_ID_UNRECOGNIZED;
+        if (!recognized && extension_type != UINT16_MAX) {
+            continue;
+        }
+        uint32_t extension_mask = mbedtls_ssl_get_extension_mask(extension_type);
+        int allowed = (extension_mask & (uint32_t) allowed_extensions_mask) != 0;
+        int expected_result = allowed ? 0 : MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER;
+        int ret;
 
-    ret = mbedtls_ssl_tls13_check_received_extension(
-        &ssl, MBEDTLS_SSL_HS_CLIENT_HELLO,
-        MBEDTLS_TLS_EXT_SERVERNAME,
-        MBEDTLS_SSL_EXT_MASK(SERVERNAME));
-    TEST_EQUAL(ret, MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER);
+        mbedtls_test_set_step(extension_type);
+        /* Other allowed extension types must not count as this duplicate. */
+        handshake->received_extensions = (uint32_t) allowed_extensions_mask &
+                                         ~extension_mask;
+        handshake->sent_extensions = extension_mask;
+        ssl.send_alert = 0;
+        ssl.alert_type = 0;
+        ssl.alert_reason = 0;
+
+        /* An allowed extension must be accepted before testing its repeat. */
+        ret = mbedtls_ssl_tls13_check_received_extension(
+            &ssl, hs_type, extension_type, (uint32_t) allowed_extensions_mask);
+        TEST_EQUAL(ret, expected_result);
+        TEST_EQUAL(ssl.send_alert, !allowed);
+        if (!allowed) {
+            TEST_EQUAL(ssl.alert_type, MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER);
+            TEST_EQUAL(ssl.alert_reason, MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER);
+            continue;
+        }
+        TEST_EQUAL(handshake->received_extensions,
+                   (uint32_t) allowed_extensions_mask);
+
+        /* Repetition rejects recognized types, including ignored TLS 1.2
+         * extensions. Unknown types remain ignored in request messages. */
+        expected_result = recognized ? MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER : 0;
+        ret = mbedtls_ssl_tls13_check_received_extension(
+            &ssl, hs_type, extension_type, (uint32_t) allowed_extensions_mask);
+        TEST_EQUAL(ret, expected_result);
+        TEST_EQUAL(ssl.send_alert, recognized);
+        if (recognized) {
+            TEST_EQUAL(ssl.alert_type, MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER);
+            TEST_EQUAL(ssl.alert_reason, MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER);
+        }
+    }
 
 exit:
-    if (handshake != NULL) {
-        mbedtls_free(handshake);
-        ssl.handshake = NULL;
-    }
+    mbedtls_free(handshake);
+    ssl.handshake = NULL;
     mbedtls_ssl_free(&ssl);
 }
 /* END_CASE */

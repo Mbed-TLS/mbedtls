@@ -581,6 +581,21 @@ error:
     return ret;
 }
 
+static unsigned int x509_days_in_month(unsigned int year, unsigned int mon)
+{
+    switch (mon) {
+        case 1: case 3: case 5: case 7: case 8: case 10: case 12:
+            return 31;
+        case 4: case 6: case 9: case 11:
+            return 30;
+        case 2:
+            return ((year & 3) || (!(year % 100) && (year % 400)))
+                   ? 28 : 29;
+        default:
+            return 0;
+    }
+}
+
 static int x509_date_is_valid(const mbedtls_x509_time *t)
 {
     unsigned int month_days;
@@ -614,6 +629,44 @@ static int x509_date_is_valid(const mbedtls_x509_time *t)
     return 0;
 }
 
+/* Adjust a date/time by a signed number of minutes, rolling over days and
+ * months. The result is validated by the caller. */
+static int x509_time_add_minutes(mbedtls_x509_time *tm, int minutes)
+{
+    int total = tm->hour * 60 + tm->min + minutes;
+
+    while (total < 0) {
+        total += 1440;
+        if (--tm->day < 1) {
+            if (--tm->mon < 1) {
+                tm->mon = 12;
+                if (--tm->year < 0) {
+                    return MBEDTLS_ERR_X509_INVALID_DATE;
+                }
+            }
+            tm->day = (int) x509_days_in_month((unsigned int) tm->year,
+                                               (unsigned int) tm->mon);
+        }
+    }
+    while (total >= 1440) {
+        total -= 1440;
+        if (++tm->day > (int) x509_days_in_month((unsigned int) tm->year,
+                                                  (unsigned int) tm->mon)) {
+            tm->day = 1;
+            if (++tm->mon > 12) {
+                tm->mon = 1;
+                if (++tm->year > 9999) {
+                    return MBEDTLS_ERR_X509_INVALID_DATE;
+                }
+            }
+        }
+    }
+
+    tm->hour = total / 60;
+    tm->min = total % 60;
+    return 0;
+}
+
 static int x509_parse2_int(const unsigned char *p)
 {
     uint32_t d1 = p[0] - '0';
@@ -626,7 +679,7 @@ static int x509_parse2_int(const unsigned char *p)
  * field.
  */
 static int x509_parse_time(const unsigned char *p, mbedtls_x509_time *tm,
-                           size_t yearlen)
+                           size_t yearlen, size_t datelen)
 {
     int x;
 
@@ -654,7 +707,14 @@ static int x509_parse_time(const unsigned char *p, mbedtls_x509_time *tm,
     tm->day  = x509_parse2_int(p + 4);
     tm->hour = x509_parse2_int(p + 6);
     tm->min  = x509_parse2_int(p + 8);
-    tm->sec  = x509_parse2_int(p + 10);
+    if (datelen >= yearlen + 10) {
+        tm->sec = x509_parse2_int(p + 10);
+        if (tm->sec < 0) {
+            return MBEDTLS_ERR_X509_INVALID_DATE;
+        }
+    } else {
+        tm->sec = 0;
+    }
 
     return x509_date_is_valid(tm);
 }
@@ -668,7 +728,8 @@ int mbedtls_x509_get_time(unsigned char **p, const unsigned char *end,
                           mbedtls_x509_time *tm)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    size_t len, year_len;
+    size_t len, year_len, date_len, suffix_len;
+    int tz_offset = 0;
     unsigned char tag;
 
     if ((end - *p) < 1) {
@@ -694,14 +755,50 @@ int mbedtls_x509_get_time(unsigned char **p, const unsigned char *end,
         return MBEDTLS_ERROR_ADD(MBEDTLS_ERR_X509_INVALID_DATE, ret);
     }
 
-    /* len is 12 or 14 depending on year_len, plus optional trailing 'Z' */
-    if (len != year_len + 10 &&
-        !(len == year_len + 11 && (*p)[(len - 1)] == 'Z')) {
+    /* Accept year_len+8 (no seconds), year_len+10 (seconds), plus an
+     * optional trailing 'Z' or a signed four-digit timezone offset. */
+    if (len == year_len + 8) {
+        date_len = year_len + 8;
+        suffix_len = 0;
+    } else if (len == year_len + 10) {
+        date_len = year_len + 10;
+        suffix_len = 0;
+    } else if (len == year_len + 9 && (*p)[len - 1] == 'Z') {
+        date_len = year_len + 8;
+        suffix_len = 1;
+    } else if (len == year_len + 11 && (*p)[len - 1] == 'Z') {
+        date_len = year_len + 10;
+        suffix_len = 1;
+    } else if ((len == year_len + 13 || len == year_len + 15) &&
+               ((*p)[len - 5] == '+' || (*p)[len - 5] == '-')) {
+        date_len = len - 5;
+        suffix_len = 5;
+    } else {
         return MBEDTLS_ERR_X509_INVALID_DATE;
     }
 
+    if (suffix_len == 5) {
+        int hh = x509_parse2_int(*p + date_len + 1);
+        int mm = x509_parse2_int(*p + date_len + 3);
+        if (hh < 0 || mm < 0 || hh > 23 || mm > 59) {
+            return MBEDTLS_ERR_X509_INVALID_DATE;
+        }
+        tz_offset = ((*p)[date_len] == '+') ? (hh * 60 + mm) : -(hh * 60 + mm);
+    }
+
     (*p) += len;
-    return x509_parse_time(*p - len, tm, year_len);
+    ret = x509_parse_time(*p - len, tm, year_len, date_len);
+    if (ret != 0) {
+        return ret;
+    }
+    if (tz_offset != 0) {
+        ret = x509_time_add_minutes(tm, -tz_offset);
+        if (ret != 0) {
+            return ret;
+        }
+        return x509_date_is_valid(tm);
+    }
+    return 0;
 }
 
 int mbedtls_x509_get_sig(unsigned char **p, const unsigned char *end, mbedtls_x509_buf *sig)

@@ -87,7 +87,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
         rec.data_offset = 16;
         /* Make sure to vary the length to exercise different
          * paddings. */
-        rec.data_len = 1 + num_records;
+        rec.data_len = num_records;
 
         memset(rec.buf + rec.data_offset, 42, rec.data_len);
 

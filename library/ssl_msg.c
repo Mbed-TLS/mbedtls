@@ -1459,13 +1459,190 @@ hmac_failed_etm_enabled:
 }
 #endif
 
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
+static int mbedtls_ssl_decrypt_cbc(
+    mbedtls_ssl_context const *ssl,
+    mbedtls_ssl_transform *transform,
+    mbedtls_record *rec,
+    int auth_done,
+    mbedtls_ct_condition_t *p_correct,
+    size_t *p_padlen)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    unsigned char *data = rec->buf + rec->data_offset;
+    size_t olen;
+    size_t part_len;
+    size_t padlen = 0;
+    mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_cipher_operation_t cipher_op = PSA_CIPHER_OPERATION_INIT;
+
+    /*
+     * Check length sanity
+     */
+
+    /* We know from above that data_len > minlen >= 0,
+     * so the following check in particular implies that
+     * data_len >= minlen + ivlen ( = minlen or 2 * minlen ). */
+    if (rec->data_len % transform->ivlen != 0) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
+                                  ") %% ivlen (%" MBEDTLS_PRINTF_SIZET ") != 0",
+                                  rec->data_len, transform->ivlen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
+    /*
+     * Initialize for prepended IV for block cipher in TLS v1.2
+     */
+    /* Safe because data_len >= minlen + ivlen = 2 * ivlen. */
+    memcpy(transform->iv_dec, data, transform->ivlen);
+
+    data += transform->ivlen;
+    rec->data_offset += transform->ivlen;
+    rec->data_len -= transform->ivlen;
+#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
+
+    /* We still have data_len % ivlen == 0 and data_len >= ivlen here. */
+
+    status = psa_cipher_decrypt_setup(&cipher_op,
+                                      transform->psa_key_dec, transform->psa_alg);
+
+    if (status != PSA_SUCCESS) {
+        ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_decrypt_setup", ret);
+        return ret;
+    }
+
+    status = psa_cipher_set_iv(&cipher_op, transform->iv_dec, transform->ivlen);
+
+    if (status != PSA_SUCCESS) {
+        ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_set_iv", ret);
+        return ret;
+    }
+
+    status = psa_cipher_update(&cipher_op,
+                               data, rec->data_len,
+                               data, rec->data_len, &olen);
+
+    if (status != PSA_SUCCESS) {
+        ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_update", ret);
+        return ret;
+    }
+
+    status = psa_cipher_finish(&cipher_op,
+                               data + olen, rec->data_len - olen,
+                               &part_len);
+
+    if (status != PSA_SUCCESS) {
+        ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_finish", ret);
+        return ret;
+    }
+
+    olen += part_len;
+
+    /* Double-check that length hasn't changed during decryption. */
+    if (rec->data_len != olen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
+    /* Safe since data_len >= minlen + maclen + 1, so after having
+     * subtracted at most minlen and maclen up to this point,
+     * data_len > 0 (because of data_len % ivlen == 0, it's actually
+     * >= ivlen ). */
+    padlen = data[rec->data_len - 1];
+
+    if (auth_done == 1) {
+        const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
+            rec->data_len,
+            padlen + 1);
+        correct = mbedtls_ct_bool_and(ge, correct);
+        padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
+    } else {
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+        if (rec->data_len < transform->maclen + padlen + 1) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
+                                      ") < maclen (%" MBEDTLS_PRINTF_SIZET
+                                      ") + padlen (%" MBEDTLS_PRINTF_SIZET ")",
+                                      rec->data_len,
+                                      transform->maclen,
+                                      padlen + 1));
+        }
+#endif
+        const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
+            rec->data_len,
+            transform->maclen + padlen + 1);
+        correct = mbedtls_ct_bool_and(ge, correct);
+        padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
+    }
+
+    padlen++;
+
+    /* Regardless of the validity of the padding,
+     * we have data_len >= padlen here. */
+
+#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
+    /* The padding check involves a series of up to 256
+     * consecutive memory reads at the end of the record
+     * plaintext buffer. In order to hide the length and
+     * validity of the padding, always perform exactly
+     * `min(256,plaintext_len)` reads (but take into account
+     * only the last `padlen` bytes for the padding check). */
+    size_t pad_count = 0;
+    volatile unsigned char * const check = data;
+
+    /* Index of first padding byte; it has been ensured above
+     * that the subtraction is safe. */
+    size_t const padding_idx = rec->data_len - padlen;
+    size_t const num_checks = rec->data_len <= 256 ? rec->data_len : 256;
+    size_t const start_idx = rec->data_len - num_checks;
+    size_t idx;
+
+    for (idx = start_idx; idx < rec->data_len; idx++) {
+        /* pad_count += (idx >= padding_idx) &&
+         *              (check[idx] == padlen - 1);
+         */
+        const mbedtls_ct_condition_t a = mbedtls_ct_uint_ge(idx, padding_idx);
+        size_t increment = mbedtls_ct_size_if_else_0(a, 1);
+        const mbedtls_ct_condition_t b = mbedtls_ct_uint_eq(check[idx], padlen - 1);
+        increment = mbedtls_ct_size_if_else_0(b, increment);
+        pad_count += increment;
+    }
+    correct = mbedtls_ct_bool_and(mbedtls_ct_uint_eq(pad_count, padlen), correct);
+
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+    if (padlen > 0 && correct == MBEDTLS_CT_FALSE) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("bad padding byte detected"));
+    }
+#endif
+    padlen = mbedtls_ct_size_if_else_0(correct, padlen);
+
+#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
+
+    /* If the padding was found to be invalid, padlen == 0
+     * and the subtraction is safe. If the padding was found valid,
+     * padlen hasn't been changed and the previous assertion
+     * data_len >= padlen still holds. */
+    rec->data_len -= padlen;
+
+    *p_padlen = padlen;
+    *p_correct = correct;
+    return 0;
+}
+#endif
+
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
 {
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
-    size_t olen;
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
     mbedtls_ssl_mode_t ssl_mode;
     int ret;
 
@@ -1535,9 +1712,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     if (ssl_mode == MBEDTLS_SSL_MODE_CBC ||
         ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
         size_t minlen = 0;
-        psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
-        size_t part_len;
-        psa_cipher_operation_t cipher_op = PSA_CIPHER_OPERATION_INIT;
 
         /*
          * Check immediate ciphertext sanity
@@ -1593,157 +1767,13 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         }
 #endif /* MBEDTLS_SSL_ENCRYPT_THEN_MAC */
 
-        /*
-         * Check length sanity
-         */
-
-        /* We know from above that data_len > minlen >= 0,
-         * so the following check in particular implies that
-         * data_len >= minlen + ivlen ( = minlen or 2 * minlen ). */
-        if (rec->data_len % transform->ivlen != 0) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") %% ivlen (%" MBEDTLS_PRINTF_SIZET ") != 0",
-                                      rec->data_len, transform->ivlen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /*
-         * Initialize for prepended IV for block cipher in TLS v1.2
-         */
-        /* Safe because data_len >= minlen + ivlen = 2 * ivlen. */
-        memcpy(transform->iv_dec, data, transform->ivlen);
-
-        data += transform->ivlen;
-        rec->data_offset += transform->ivlen;
-        rec->data_len -= transform->ivlen;
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
-        /* We still have data_len % ivlen == 0 and data_len >= ivlen here. */
-
-        status = psa_cipher_decrypt_setup(&cipher_op,
-                                          transform->psa_key_dec, transform->psa_alg);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_decrypt_setup", ret);
+        ret = mbedtls_ssl_decrypt_cbc(ssl, transform, rec,
+                                      auth_done, &correct, &padlen);
+        if (ret != 0) {
             return ret;
         }
-
-        status = psa_cipher_set_iv(&cipher_op, transform->iv_dec, transform->ivlen);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_set_iv", ret);
-            return ret;
-        }
-
-        status = psa_cipher_update(&cipher_op,
-                                   data, rec->data_len,
-                                   data, rec->data_len, &olen);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_update", ret);
-            return ret;
-        }
-
-        status = psa_cipher_finish(&cipher_op,
-                                   data + olen, rec->data_len - olen,
-                                   &part_len);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_finish", ret);
-            return ret;
-        }
-
-        olen += part_len;
-
-        /* Double-check that length hasn't changed during decryption. */
-        if (rec->data_len != olen) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-        }
-
-        /* Safe since data_len >= minlen + maclen + 1, so after having
-         * subtracted at most minlen and maclen up to this point,
-         * data_len > 0 (because of data_len % ivlen == 0, it's actually
-         * >= ivlen ). */
-        padlen = data[rec->data_len - 1];
-
-        if (auth_done == 1) {
-            const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
-                rec->data_len,
-                padlen + 1);
-            correct = mbedtls_ct_bool_and(ge, correct);
-            padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
-        } else {
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-            if (rec->data_len < transform->maclen + padlen + 1) {
-                MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                          ") < maclen (%" MBEDTLS_PRINTF_SIZET
-                                          ") + padlen (%" MBEDTLS_PRINTF_SIZET ")",
-                                          rec->data_len,
-                                          transform->maclen,
-                                          padlen + 1));
-            }
-#endif
-            const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
-                rec->data_len,
-                transform->maclen + padlen + 1);
-            correct = mbedtls_ct_bool_and(ge, correct);
-            padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
-        }
-
-        padlen++;
-
-        /* Regardless of the validity of the padding,
-         * we have data_len >= padlen here. */
-
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /* The padding check involves a series of up to 256
-         * consecutive memory reads at the end of the record
-         * plaintext buffer. In order to hide the length and
-         * validity of the padding, always perform exactly
-         * `min(256,plaintext_len)` reads (but take into account
-         * only the last `padlen` bytes for the padding check). */
-        size_t pad_count = 0;
-        volatile unsigned char * const check = data;
-
-        /* Index of first padding byte; it has been ensured above
-         * that the subtraction is safe. */
-        size_t const padding_idx = rec->data_len - padlen;
-        size_t const num_checks = rec->data_len <= 256 ? rec->data_len : 256;
-        size_t const start_idx = rec->data_len - num_checks;
-        size_t idx;
-
-        for (idx = start_idx; idx < rec->data_len; idx++) {
-            /* pad_count += (idx >= padding_idx) &&
-             *              (check[idx] == padlen - 1);
-             */
-            const mbedtls_ct_condition_t a = mbedtls_ct_uint_ge(idx, padding_idx);
-            size_t increment = mbedtls_ct_size_if_else_0(a, 1);
-            const mbedtls_ct_condition_t b = mbedtls_ct_uint_eq(check[idx], padlen - 1);
-            increment = mbedtls_ct_size_if_else_0(b, increment);
-            pad_count += increment;
-        }
-        correct = mbedtls_ct_bool_and(mbedtls_ct_uint_eq(pad_count, padlen), correct);
-
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-        if (padlen > 0 && correct == MBEDTLS_CT_FALSE) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("bad padding byte detected"));
-        }
-#endif
-        padlen = mbedtls_ct_size_if_else_0(correct, padlen);
-
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
-        /* If the padding was found to be invalid, padlen == 0
-         * and the subtraction is safe. If the padding was found valid,
-         * padlen hasn't been changed and the previous assertion
-         * data_len >= padlen still holds. */
-        rec->data_len -= padlen;
+        /* data_offset has changed to account for the IV */
+        data = rec->buf + rec->data_offset;
     } else
 #endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
     {

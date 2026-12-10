@@ -92,4 +92,18 @@ int mbedtls_x509_profile_check_md_alg(const mbedtls_x509_crt_profile *profile,
 int mbedtls_x509_profile_check_pk_alg(const mbedtls_x509_crt_profile *profile,
                                       mbedtls_pk_sigalg_t pk_alg);
 
+#if defined(MBEDTLS_FS_IO)
+/*
+ * Load all data from the file at path into a newly allocated buffer *buf.
+ *
+ * A terminating null byte is always appended. It is included in the length
+ * *n only if the data looks like it is PEM encoded. Free the buffer with
+ * mbedtls_zeroize_and_free(*buf, *n).
+ *
+ * Return 0 on success, MBEDTLS_ERR_X509_FILE_IO_ERROR or
+ * MBEDTLS_ERR_X509_ALLOC_FAILED on failure.
+ */
+int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n);
+#endif /* MBEDTLS_FS_IO */
+
 #endif /* MBEDTLS_X509_INTERNAL_H */

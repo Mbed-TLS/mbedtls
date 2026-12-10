@@ -1,0 +1,7 @@
+Bugfix
+   * Reject a DTLS handshake whose minimum handshake timeout, set with
+     mbedtls_ssl_conf_handshake_timeout(), is 0: mbedtls_ssl_handshake() and
+     mbedtls_ssl_handshake_step() now return MBEDTLS_ERR_SSL_BAD_CONFIG.
+     Previously the retransmission timeout never grew from 0, so a handshake
+     with a silent peer never timed out, and a server resending HelloRequest
+     divided by zero.

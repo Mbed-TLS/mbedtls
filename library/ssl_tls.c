@@ -4255,6 +4255,17 @@ int mbedtls_ssl_handshake_step(mbedtls_ssl_context *ssl)
         return MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
     }
 
+#if defined(MBEDTLS_SSL_PROTO_DTLS)
+    /* The retransmission timeout starts at hs_timeout_min and is doubled
+     * until it reaches hs_timeout_max: from 0 it never gets there, and a
+     * timer of 0 is no timer, so the handshake would never time out. */
+    if (ssl->conf->transport == MBEDTLS_SSL_TRANSPORT_DATAGRAM &&
+        ssl->conf->hs_timeout_min == 0) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("DTLS handshake timeout min must not be 0"));
+        return MBEDTLS_ERR_SSL_BAD_CONFIG;
+    }
+#endif
+
     ret = ssl_prepare_handshake_step(ssl);
     if (ret != 0) {
         return ret;

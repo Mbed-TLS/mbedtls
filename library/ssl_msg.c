@@ -565,6 +565,15 @@ static int ssl_parse_inner_plaintext(unsigned char const *content,
  *    2: length_of_DTLSInnerPlaintext
  *
  */
+
+#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
+#define MBEDTLS_SSL_RECORD_AD_IN_LEN (23 + MBEDTLS_SSL_CID_IN_LEN_MAX)
+#define MBEDTLS_SSL_RECORD_AD_OUT_LEN (23 + MBEDTLS_SSL_CID_OUT_LEN_MAX)
+#else
+#define MBEDTLS_SSL_RECORD_AD_IN_LEN 13
+#define MBEDTLS_SSL_RECORD_AD_OUT_LEN 13
+#endif
+
 static void ssl_extract_add_data_from_record(unsigned char *add_data,
                                              size_t *add_data_len,
                                              mbedtls_record *rec,
@@ -788,14 +797,7 @@ int mbedtls_ssl_encrypt_buf(mbedtls_ssl_context *ssl,
     mbedtls_ssl_mode_t ssl_mode;
     int auth_done = 0;
     unsigned char *data;
-    /* For an explanation of the additional data length see
-     * the description of ssl_extract_add_data_from_record().
-     */
-#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-    unsigned char add_data[23 + MBEDTLS_SSL_CID_OUT_LEN_MAX];
-#else
-    unsigned char add_data[13];
-#endif
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_OUT_LEN];
     size_t add_data_len;
     size_t post_avail;
 
@@ -1283,14 +1285,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
 #endif
     unsigned char *data;
-    /* For an explanation of the additional data length see
-     * the description of ssl_extract_add_data_from_record().
-     */
-#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-    unsigned char add_data[23 + MBEDTLS_SSL_CID_IN_LEN_MAX];
-#else
-    unsigned char add_data[13];
-#endif
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
     size_t add_data_len;
 
 #if !defined(MBEDTLS_DEBUG_C)

@@ -1534,10 +1534,25 @@ static int mbedtls_ssl_decrypt_cbc_op(
     return 0;
 }
 
+/* Parse the TLS CBC padding from the record, in constant time.
+ *
+ * On exit from this function:
+ * - `*p_correct` indicates whether there was correct TLS padding.
+ * - `*p_padlen <= rec->data_len` in all cases.
+ * - If there was correct padding and `auth_done == 0` (i.e. when
+ *   not using encrypt-then-MAC), then
+ *   `*p_padlen + transform->maclen <= rec->data_len`.
+ *
+ * With a CBC cipher, when encrypt-then-MAC is not used, `*p_correct` and
+ * `*p_padlen` are sensitive: their value must not leak directly or
+ * indirectly (e.g. through timing), except that it's ok to leak the
+ * the result `*p_correct && mac_ok` where `mac_ok` indicates that the
+ * the decrypted and unpadded record ended with a valid MAC.
+ */
 static void mbedtls_ssl_decrypt_cbc_unpad(
     mbedtls_ssl_context const *ssl,
     const mbedtls_ssl_transform *transform,
-    mbedtls_record *rec,
+    const mbedtls_record *rec,
     int auth_done,
     mbedtls_ct_condition_t *p_correct,
     size_t *p_padlen)
@@ -1624,11 +1639,9 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
 #endif
     padlen = mbedtls_ct_size_if_else_0(correct, padlen);
 
-    /* If the padding was found to be invalid, padlen == 0
-     * and the subtraction is safe. If the padding was found valid,
-     * padlen hasn't been changed and the previous assertion
-     * data_len >= padlen still holds. */
-    rec->data_len -= padlen;
+    /* If the padding was found to be invalid, padlen == 0 <= data_len.
+     * If the padding was found valid, padlen hasn't been changed and the
+     * previous assertion data_len >= padlen still holds. */
 
     *p_padlen = padlen;
     *p_correct = correct;
@@ -1651,27 +1664,29 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
     unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
     unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
 
-    /* For CBC+MAC, If the initial value of padlen was such that
-     * data_len < maclen + padlen + 1, then padlen
-     * got reset to 1, and the initial check
-     * data_len >= minlen + maclen + 1
-     * guarantees that at this point we still
-     * have at least data_len >= maclen.
+    /* We need `rec->data_len >= transform->maclen + padlen` (enough
+     * room for the MAC before the padding).
      *
-     * If the initial value of padlen was such that
-     * data_len >= maclen + padlen + 1, then we have
-     * subtracted either padlen + 1 (if the padding was correct)
-     * or 0 (if the padding was incorrect) since then,
-     * hence data_len >= maclen in any case.
+     * For the null cipher, check that we have enough room for the MAC
+     * (the padding is empty).
      *
-     * Note that we are not allowed to check again naively here,
-     * because at this point, rec->data_len is sensitive: revealing
-     * it would reveal the amount of padding, and thus would contribute
-     * to a padding oracle.
-     *
-     * For the null cipher, we checked in mbedtls_ssl_decrypt_buf() that
-     * data_len >= maclen.
+     * For CBC without EtM,  the value of `padlen` is sensitive so we're not
+     * allowed to check what we want, and we rely on the postcondition of
+     * mbedtls_ssl_decrypt_cbc_unpad().
      */
+    if (rec->data_len < transform->maclen) {
+        MBEDTLS_SSL_DEBUG_MSG(1,
+                              ("Record too short for MAC: %zu < %zu",
+                               rec->data_len, transform->maclen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    /* Update rec->data_len to the length of the payload now
+     * for the sake of ssl_extract_add_data_from_record().
+     * Note that for CBC, the value is sensitive until we have determined
+     * that the MAC is correct, and must not leak if the padding or MAC
+     * is incorrect. */
+    rec->data_len -= padlen;
     rec->data_len -= transform->maclen;
 
     unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
@@ -1768,13 +1783,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
     if (ssl_mode == MBEDTLS_SSL_MODE_STREAM) {
-        if (rec->data_len < transform->maclen) {
-            MBEDTLS_SSL_DEBUG_MSG(1,
-                                  ("Record too short for MAC: %zu < %zu",
-                                   rec->data_len, transform->maclen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-
         /* The only supported stream cipher is "NULL",
          * so there's no encryption to do here.*/
     } else
@@ -1791,47 +1799,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
     if (ssl_mode == MBEDTLS_SSL_MODE_CBC ||
         ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-        /* The ciphertext is prefixed with the CBC IV. */
-        size_t minlen = transform->ivlen;
-
-        /*
-         * Check immediate ciphertext sanity
-         */
-
-        /* Size considerations:
-         *
-         * - The CBC cipher text must not be empty and hence
-         *   at least of size transform->ivlen.
-         *
-         * Together with the potential IV-prefix, this explains
-         * the first of the two checks below.
-         *
-         * - The record must contain a MAC, either in plain or
-         *   encrypted, depending on whether Encrypt-then-MAC
-         *   is used or not.
-         *   - If it is, the message contains the IV-prefix,
-         *     the CBC ciphertext, and the MAC.
-         *   - If it is not, the padded plaintext, and hence
-         *     the CBC ciphertext, has at least length maclen + 1
-         *     because there is at least the padding length byte.
-         *
-         * As the CBC ciphertext is not empty, both cases give the
-         * lower bound minlen + maclen + 1 on the record size, which
-         * we test for in the second check below.
-         */
-        if (rec->data_len < minlen + transform->ivlen ||
-            rec->data_len < minlen + transform->maclen + 1) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen < max(ivlen, maclen + 1)"));
-            MBEDTLS_SSL_DEBUG_MSG(3, ("msglen=%zu ivlen=%zu maclen=%zu",
-                                      rec->data_len,
-                                      transform->ivlen,
-                                      transform->maclen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-
-        /*
-         * Authenticate before decrypt if enabled
-         */
 #if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
         if (ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
             int ret = mbedtls_ssl_decrypt_verify_ciphertext(ssl, transform, rec);
@@ -1848,6 +1815,11 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         }
         mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
                                       auth_done, &correct, &padlen);
+#if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
+        if (ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
+            rec->data_len -= padlen;
+        }
+#endif /* MBEDTLS_SSL_ENCRYPT_THEN_MAC */
     } else
 #endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
     {
@@ -1856,7 +1828,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     }
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
-    MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption",
+    MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
                           rec->buf + rec->data_offset, rec->data_len);
 #endif
 

@@ -1639,6 +1639,98 @@ static int mbedtls_ssl_decrypt_cbc(
 }
 #endif
 
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
+static int mbedtls_ssl_decrypt_verify_plaintext(
+    mbedtls_ssl_context const *ssl,
+    const mbedtls_ssl_transform *transform,
+    mbedtls_record *rec,
+    mbedtls_ct_condition_t *p_correct,
+    size_t padlen)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len;
+    unsigned char *data = rec->buf + rec->data_offset;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    {
+        unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
+        unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
+
+        /* For CBC+MAC, If the initial value of padlen was such that
+         * data_len < maclen + padlen + 1, then padlen
+         * got reset to 1, and the initial check
+         * data_len >= minlen + maclen + 1
+         * guarantees that at this point we still
+         * have at least data_len >= maclen.
+         *
+         * If the initial value of padlen was such that
+         * data_len >= maclen + padlen + 1, then we have
+         * subtracted either padlen + 1 (if the padding was correct)
+         * or 0 (if the padding was incorrect) since then,
+         * hence data_len >= maclen in any case.
+         *
+         * For stream ciphers, we checked above that
+         * data_len >= maclen.
+         */
+        rec->data_len -= transform->maclen;
+        ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                         transform->tls_version,
+                                         transform->taglen);
+
+#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
+        /*
+         * The next two sizes are the minimum and maximum values of
+         * data_len over all padlen values.
+         *
+         * They're independent of padlen, since we previously did
+         * data_len -= padlen.
+         *
+         * Note that max_len + maclen is never more than the buffer
+         * length, as we previously did in_msglen -= maclen too.
+         */
+        const size_t max_len = rec->data_len + padlen;
+        const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
+
+        ret = mbedtls_ct_hmac(transform->psa_mac_dec,
+                              transform->psa_mac_alg,
+                              add_data, add_data_len,
+                              data, rec->data_len, min_len, max_len,
+                              mac_expect);
+        if (ret != 0) {
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
+            goto hmac_failed_etm_disabled;
+        }
+
+        mbedtls_ct_memcpy_offset(mac_peer, data,
+                                 rec->data_len,
+                                 min_len, max_len,
+                                 transform->maclen);
+#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
+
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+        MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
+        MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
+#endif
+
+        if (mbedtls_ct_memcmp(mac_peer, mac_expect,
+                              transform->maclen) != 0) {
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+            MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
+#endif
+            *p_correct = MBEDTLS_CT_FALSE;
+        }
+
+hmac_failed_etm_disabled:
+        mbedtls_platform_zeroize(mac_peer, transform->maclen);
+        mbedtls_platform_zeroize(mac_expect, transform->maclen);
+    }
+    return ret;
+}
+#endif
+
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
@@ -1652,9 +1744,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
 #endif
     unsigned char *data;
-    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
-    size_t add_data_len;
-    (void) add_data_len;        /* unused in some builds */
 
 #if !defined(MBEDTLS_DEBUG_C)
     ssl = NULL; /* make sure we don't use it except for debug */
@@ -1792,80 +1881,12 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
      */
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
     if (auth_done == 0) {
-        unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
-        unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
-
-        /* For CBC+MAC, If the initial value of padlen was such that
-         * data_len < maclen + padlen + 1, then padlen
-         * got reset to 1, and the initial check
-         * data_len >= minlen + maclen + 1
-         * guarantees that at this point we still
-         * have at least data_len >= maclen.
-         *
-         * If the initial value of padlen was such that
-         * data_len >= maclen + padlen + 1, then we have
-         * subtracted either padlen + 1 (if the padding was correct)
-         * or 0 (if the padding was incorrect) since then,
-         * hence data_len >= maclen in any case.
-         *
-         * For stream ciphers, we checked above that
-         * data_len >= maclen.
-         */
-        rec->data_len -= transform->maclen;
-        ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                         transform->tls_version,
-                                         transform->taglen);
-
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /*
-         * The next two sizes are the minimum and maximum values of
-         * data_len over all padlen values.
-         *
-         * They're independent of padlen, since we previously did
-         * data_len -= padlen.
-         *
-         * Note that max_len + maclen is never more than the buffer
-         * length, as we previously did in_msglen -= maclen too.
-         */
-        const size_t max_len = rec->data_len + padlen;
-        const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
-
-        ret = mbedtls_ct_hmac(transform->psa_mac_dec,
-                              transform->psa_mac_alg,
-                              add_data, add_data_len,
-                              data, rec->data_len, min_len, max_len,
-                              mac_expect);
-        if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
-            goto hmac_failed_etm_disabled;
-        }
-
-        mbedtls_ct_memcpy_offset(mac_peer, data,
-                                 rec->data_len,
-                                 min_len, max_len,
-                                 transform->maclen);
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-        MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
-#endif
-
-        if (mbedtls_ct_memcmp(mac_peer, mac_expect,
-                              transform->maclen) != 0) {
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-            MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
-#endif
-            correct = MBEDTLS_CT_FALSE;
-        }
-        auth_done++;
-
-hmac_failed_etm_disabled:
-        mbedtls_platform_zeroize(mac_peer, transform->maclen);
-        mbedtls_platform_zeroize(mac_expect, transform->maclen);
+        int ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
+                                                       &correct, padlen);
         if (ret != 0) {
             return ret;
         }
+        auth_done++;
     }
 
     /*

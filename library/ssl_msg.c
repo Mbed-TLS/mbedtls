@@ -1269,13 +1269,124 @@ hmac_failed_etm_enabled:
     return 0;
 }
 
+#if defined(MBEDTLS_SSL_HAVE_AEAD)
+static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
+                                    const mbedtls_ssl_transform *transform,
+                                    mbedtls_record *rec)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    unsigned char iv[12];
+    unsigned char *dynamic_iv;
+    size_t dynamic_iv_len;
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len;
+    unsigned char *data = rec->buf + rec->data_offset;
+    size_t olen;
+    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+
+    /*
+     * Extract dynamic part of nonce for AEAD decryption.
+     *
+     * Note: In the case of CCM and GCM in TLS 1.2, the dynamic
+     *       part of the IV is prepended to the ciphertext and
+     *       can be chosen freely - in particular, it need not
+     *       agree with the record sequence number.
+     */
+    dynamic_iv_len = sizeof(rec->ctr);
+    if (ssl_transform_aead_dynamic_iv_is_explicit(transform) == 1) {
+        if (rec->data_len < dynamic_iv_len) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
+                                      " ) < explicit_iv_len (%" MBEDTLS_PRINTF_SIZET ") ",
+                                      rec->data_len,
+                                      dynamic_iv_len));
+            return MBEDTLS_ERR_SSL_INVALID_MAC;
+        }
+        dynamic_iv = data;
+
+        data += dynamic_iv_len;
+        rec->data_offset += dynamic_iv_len;
+        rec->data_len    -= dynamic_iv_len;
+    } else {
+        dynamic_iv = rec->ctr;
+    }
+
+    /* Check that there's space for the authentication tag. */
+    if (rec->data_len < transform->taglen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
+                                  ") < taglen (%" MBEDTLS_PRINTF_SIZET ") ",
+                                  rec->data_len,
+                                  transform->taglen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+    rec->data_len -= transform->taglen;
+
+    /*
+     * Prepare nonce from dynamic and static parts.
+     */
+    ssl_build_record_nonce(iv, sizeof(iv),
+                           transform->iv_dec,
+                           transform->fixed_ivlen,
+                           dynamic_iv,
+                           dynamic_iv_len);
+
+    /*
+     * Build additional data for AEAD encryption.
+     * This depends on the TLS version.
+     */
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "additional data used for AEAD",
+                          add_data, add_data_len);
+
+    /* Because of the check above, we know that there are
+     * explicit_iv_len Bytes preceding data, and taglen
+     * bytes following data + data_len. This justifies
+     * the debug message and the invocation of
+     * mbedtls_cipher_auth_decrypt_ext() below. */
+
+    MBEDTLS_SSL_DEBUG_BUF(4, "IV used", iv, transform->ivlen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "TAG used", data + rec->data_len,
+                          transform->taglen);
+
+    /*
+     * Decrypt and authenticate
+     */
+    status = psa_aead_decrypt(transform->psa_key_dec,
+                              transform->psa_alg,
+                              iv, transform->ivlen,
+                              add_data, add_data_len,
+                              data, rec->data_len + transform->taglen,
+                              data, rec->buf_len - (data - rec->buf),
+                              &olen);
+
+    if (status != PSA_SUCCESS) {
+        ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_aead_decrypt", ret);
+        return ret;
+    }
+
+    /* Double-check that AEAD decryption doesn't change content length. */
+    if (olen != rec->data_len) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
+    return 0;
+}
+#endif
+
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
 {
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) || defined(MBEDTLS_SSL_HAVE_AEAD)
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
     size_t olen;
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC || MBEDTLS_SSL_HAVE_AEAD */
+#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
     mbedtls_ssl_mode_t ssl_mode;
     int ret;
 
@@ -1287,6 +1398,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     unsigned char *data;
     unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
     size_t add_data_len;
+    (void) add_data_len;        /* unused in some builds */
 
 #if !defined(MBEDTLS_DEBUG_C)
     ssl = NULL; /* make sure we don't use it except for debug */
@@ -1331,100 +1443,13 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
 #endif /* MBEDTLS_SSL_SOME_SUITES_USE_STREAM */
 #if defined(MBEDTLS_SSL_HAVE_AEAD)
     if (ssl_mode == MBEDTLS_SSL_MODE_AEAD) {
-        unsigned char iv[12];
-        unsigned char *dynamic_iv;
-        size_t dynamic_iv_len;
-        psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
-
-        /*
-         * Extract dynamic part of nonce for AEAD decryption.
-         *
-         * Note: In the case of CCM and GCM in TLS 1.2, the dynamic
-         *       part of the IV is prepended to the ciphertext and
-         *       can be chosen freely - in particular, it need not
-         *       agree with the record sequence number.
-         */
-        dynamic_iv_len = sizeof(rec->ctr);
-        if (ssl_transform_aead_dynamic_iv_is_explicit(transform) == 1) {
-            if (rec->data_len < dynamic_iv_len) {
-                MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                          " ) < explicit_iv_len (%" MBEDTLS_PRINTF_SIZET ") ",
-                                          rec->data_len,
-                                          dynamic_iv_len));
-                return MBEDTLS_ERR_SSL_INVALID_MAC;
-            }
-            dynamic_iv = data;
-
-            data += dynamic_iv_len;
-            rec->data_offset += dynamic_iv_len;
-            rec->data_len    -= dynamic_iv_len;
-        } else {
-            dynamic_iv = rec->ctr;
-        }
-
-        /* Check that there's space for the authentication tag. */
-        if (rec->data_len < transform->taglen) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") < taglen (%" MBEDTLS_PRINTF_SIZET ") ",
-                                      rec->data_len,
-                                      transform->taglen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-        rec->data_len -= transform->taglen;
-
-        /*
-         * Prepare nonce from dynamic and static parts.
-         */
-        ssl_build_record_nonce(iv, sizeof(iv),
-                               transform->iv_dec,
-                               transform->fixed_ivlen,
-                               dynamic_iv,
-                               dynamic_iv_len);
-
-        /*
-         * Build additional data for AEAD encryption.
-         * This depends on the TLS version.
-         */
-        ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                         transform->tls_version,
-                                         transform->taglen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "additional data used for AEAD",
-                              add_data, add_data_len);
-
-        /* Because of the check above, we know that there are
-         * explicit_iv_len Bytes preceding data, and taglen
-         * bytes following data + data_len. This justifies
-         * the debug message and the invocation of
-         * mbedtls_cipher_auth_decrypt_ext() below. */
-
-        MBEDTLS_SSL_DEBUG_BUF(4, "IV used", iv, transform->ivlen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "TAG used", data + rec->data_len,
-                              transform->taglen);
-
-        /*
-         * Decrypt and authenticate
-         */
-        status = psa_aead_decrypt(transform->psa_key_dec,
-                                  transform->psa_alg,
-                                  iv, transform->ivlen,
-                                  add_data, add_data_len,
-                                  data, rec->data_len + transform->taglen,
-                                  data, rec->buf_len - (data - rec->buf),
-                                  &olen);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_aead_decrypt", ret);
+        ret = mbedtls_ssl_decrypt_aead(ssl, transform, rec);
+        if (ret != 0) {
             return ret;
         }
-
+        /* data_offset has changed if the mode uses a dynamic IV */
+        data = rec->buf + rec->data_offset;
         auth_done++;
-
-        /* Double-check that AEAD decryption doesn't change content length. */
-        if (olen != rec->data_len) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-        }
     } else
 #endif /* MBEDTLS_SSL_HAVE_AEAD */
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)

@@ -878,6 +878,77 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2 */
+void ssl_decrypt_explicit_nonce(int cipher_type, int tag_mode)
+{
+    mbedtls_ssl_transform t_enc, t_dec;
+    mbedtls_record rec;
+    unsigned char *buf = NULL;
+    unsigned char nonce[12];
+    unsigned char aad[13];
+    const unsigned char explicit_nonce[8] = {
+        0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7
+    };
+    const unsigned char plaintext[] = {
+        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
+    };
+    size_t ciphertext_len;
+
+    mbedtls_ssl_transform_init(&t_enc);
+    mbedtls_ssl_transform_init(&t_dec);
+    MD_OR_USE_PSA_INIT();
+
+    TEST_EQUAL(mbedtls_test_ssl_build_transforms(&t_dec, &t_enc,
+                                                 cipher_type, MBEDTLS_MD_SHA256,
+                                                 0, tag_mode,
+                                                 MBEDTLS_SSL_VERSION_TLS1_2,
+                                                 0, 0), 0);
+    TEST_EQUAL(t_enc.fixed_ivlen, 4);
+    TEST_EQUAL(t_enc.ivlen, sizeof(nonce));
+
+    memset(&rec, 0, sizeof(rec));
+    rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_STREAM,
+                              MBEDTLS_SSL_VERSION_TLS1_2);
+    rec.ctr[7] = 7;
+    TEST_ASSERT(memcmp(rec.ctr, explicit_nonce, sizeof(explicit_nonce)) != 0);
+
+    /* TLS 1.2 GCM and CCM use fixed IV || explicit nonce. The record
+     * counter is authenticated separately in the additional data. */
+    memcpy(nonce, t_enc.iv_enc, t_enc.fixed_ivlen);
+    memcpy(nonce + t_enc.fixed_ivlen, explicit_nonce, sizeof(explicit_nonce));
+    memcpy(aad, rec.ctr, sizeof(rec.ctr));
+    aad[8] = rec.type;
+    memcpy(aad + 9, rec.ver, sizeof(rec.ver));
+    MBEDTLS_PUT_UINT16_BE(sizeof(plaintext), aad, 11);
+
+    rec.buf_len = sizeof(explicit_nonce) + sizeof(plaintext) + t_enc.taglen;
+    TEST_CALLOC(buf, rec.buf_len);
+    rec.buf = buf;
+    rec.data_offset = 0;
+    memcpy(buf, explicit_nonce, sizeof(explicit_nonce));
+    TEST_EQUAL(psa_aead_encrypt(t_enc.psa_key_enc, t_enc.psa_alg,
+                                nonce, sizeof(nonce), aad, sizeof(aad),
+                                plaintext, sizeof(plaintext),
+                                buf + sizeof(explicit_nonce),
+                                rec.buf_len - sizeof(explicit_nonce),
+                                &ciphertext_len), PSA_SUCCESS);
+    TEST_EQUAL(ciphertext_len, sizeof(plaintext) + t_enc.taglen);
+    rec.data_len = sizeof(explicit_nonce) + ciphertext_len;
+
+    TEST_EQUAL(mbedtls_ssl_decrypt_buf(NULL, &t_dec, &rec), 0);
+    TEST_EQUAL(rec.data_offset, sizeof(explicit_nonce));
+    TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                        plaintext, sizeof(plaintext));
+
+exit:
+    mbedtls_free(buf);
+    mbedtls_ssl_transform_free(&t_enc);
+    mbedtls_ssl_transform_free(&t_dec);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3 */
 void ssl_tls13_record_protection(int ciphersuite,
                                  int endpoint,

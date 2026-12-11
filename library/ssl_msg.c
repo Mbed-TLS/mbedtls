@@ -1749,12 +1749,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
 {
-    int auth_done = 0;
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
-    size_t padlen = 0;
-    mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
-#endif
-
 #if !defined(MBEDTLS_DEBUG_C)
     ssl = NULL; /* make sure we don't use it except for debug */
     ((void) ssl);
@@ -1789,19 +1783,12 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_STREAM:
         {
-            int ret;
-            /* Authenticate if not done yet.
-             * Compute the MAC regardless of the padding result (RFC4346, CBCTIME). */
-            if (auth_done == 0) {
-                ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
-                                                           &correct, padlen);
-                if (ret != 0) {
-                    return ret;
-                }
-                auth_done++;
+            mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
+            int ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
+                                                           &correct, 0);
+            if (ret != 0) {
+                return ret;
             }
-
-            /* Finally check the correct flag */
             if (correct == MBEDTLS_CT_FALSE) {
                 return MBEDTLS_ERR_SSL_INVALID_MAC;
             }
@@ -1821,29 +1808,39 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_CBC:
         {
+            size_t padlen = 0;
+            mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
+
+            /* Decrypt the CBC outer layer. */
             int ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
             }
+
+            /* Strip off the padding. Make sure not to leak the amount
+             * or the correctness of padding through outputs or timing,
+             * since this would feed an oracle attack. See RFC 4346 and
+             * its CBCTIME reference. */
             mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
-                                          auth_done, &correct, &padlen);
+                                          0, &correct, &padlen);
+
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
             MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
                                   rec->buf + rec->data_offset, rec->data_len);
 #endif
 
-            /* Authenticate if not done yet.
-             * Compute the MAC regardless of the padding result (RFC4346, CBCTIME). */
-            if (auth_done == 0) {
-                ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
-                                                           &correct, padlen);
-                if (ret != 0) {
-                    return ret;
-                }
-                auth_done++;
+            /* Compute the MAC of the payload. Since the MAC is before
+             * the padding and we mustn't leak where the padding is
+             * through memory access timings, this is complicated! */
+            ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
+                                                       &correct, padlen);
+            if (ret != 0) {
+                return ret;
             }
 
-            /* Finally check the correct flag */
+            /* Finally check the correct flag. We only leak this single
+             * boolean result. If something was wrong, we don't leak what
+             * or where. */
             if (correct == MBEDTLS_CT_FALSE) {
                 return MBEDTLS_ERR_SSL_INVALID_MAC;
             }
@@ -1859,32 +1856,19 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_CBC_ETM:
         {
+            size_t padlen = 0;
+            mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
             int ret = mbedtls_ssl_decrypt_verify_ciphertext(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
             }
-            auth_done++;
-
             ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
             }
             mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
-                                          auth_done, &correct, &padlen);
+                                          1, &correct, &padlen);
             rec->data_len -= padlen;
-
-            /* Authenticate if not done yet.
-             * Compute the MAC regardless of the padding result (RFC4346, CBCTIME). */
-            if (auth_done == 0) {
-                ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
-                                                           &correct, padlen);
-                if (ret != 0) {
-                    return ret;
-                }
-                auth_done++;
-            }
-
-            /* Finally check the correct flag */
             if (correct == MBEDTLS_CT_FALSE) {
                 return MBEDTLS_ERR_SSL_INVALID_MAC;
             }
@@ -1902,7 +1886,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
             if (ret != 0) {
                 return ret;
             }
-            auth_done++;
             break;
         }
 #endif
@@ -1910,12 +1893,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         default:
             MBEDTLS_SSL_DEBUG_MSG(1, ("Unsupported mode in mbedtls_ssl_decrypt_buf"));
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-    }
-
-    /* Make extra sure authentication was performed, exactly once */
-    if (auth_done != 1) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3)

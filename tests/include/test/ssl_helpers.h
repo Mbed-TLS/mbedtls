@@ -628,8 +628,8 @@ int mbedtls_test_ssl_tls12_populate_session(mbedtls_ssl_session *session,
  *         MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL for a truncated message.
  */
 int mbedtls_test_ssl_tls13_locate_extensions(unsigned int hs_type,
-                                              unsigned char *buf, size_t buf_len,
-                                              unsigned char **extensions_len);
+                                             unsigned char *buf, size_t buf_len,
+                                             unsigned char **extensions_len);
 
 int mbedtls_test_ssl_tls13_populate_session(mbedtls_ssl_session *session,
                                             int ticket_len,

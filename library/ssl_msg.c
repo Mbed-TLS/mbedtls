@@ -1805,6 +1805,12 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_CBC:
         {
+            int ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
+                                          auth_done, &correct, &padlen);
             break;
         }
 #endif
@@ -1817,6 +1823,19 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_CBC_ETM:
         {
+            int ret = mbedtls_ssl_decrypt_verify_ciphertext(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            auth_done++;
+
+            ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
+                                          auth_done, &correct, &padlen);
+            rec->data_len -= padlen;
             break;
         }
 #endif
@@ -1827,6 +1846,11 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_AEAD:
         {
+            int ret = mbedtls_ssl_decrypt_aead(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            auth_done++;
             break;
         }
 #endif
@@ -1834,52 +1858,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         default:
             MBEDTLS_SSL_DEBUG_MSG(1, ("Unsupported mode in mbedtls_ssl_decrypt_buf"));
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-    }
-
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
-    if (ssl_mode == MBEDTLS_SSL_MODE_STREAM) {
-        /* The only supported stream cipher is "NULL",
-         * so there's no encryption to do here.*/
-    } else
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_STREAM */
-#if defined(MBEDTLS_SSL_HAVE_AEAD)
-    if (ssl_mode == MBEDTLS_SSL_MODE_AEAD) {
-        int ret = mbedtls_ssl_decrypt_aead(ssl, transform, rec);
-        if (ret != 0) {
-            return ret;
-        }
-        auth_done++;
-    } else
-#endif /* MBEDTLS_SSL_HAVE_AEAD */
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
-    if (ssl_mode == MBEDTLS_SSL_MODE_CBC ||
-        ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-#if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
-        if (ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-            int ret = mbedtls_ssl_decrypt_verify_ciphertext(ssl, transform, rec);
-            if (ret != 0) {
-                return ret;
-            }
-            auth_done++;
-        }
-#endif /* MBEDTLS_SSL_ENCRYPT_THEN_MAC */
-
-        int ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
-        if (ret != 0) {
-            return ret;
-        }
-        mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
-                                      auth_done, &correct, &padlen);
-#if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
-        if (ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-            rec->data_len -= padlen;
-        }
-#endif /* MBEDTLS_SSL_ENCRYPT_THEN_MAC */
-    } else
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
-    {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)

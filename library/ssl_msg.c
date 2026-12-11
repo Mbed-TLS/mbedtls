@@ -1781,6 +1781,61 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     }
 #endif /* MBEDTLS_SSL_DTLS_CONNECTION_ID */
 
+    switch (ssl_mode) {
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
+        /* Since Mbed TLS 3.0, this is only the null cipher
+         * (not encrypted, but authenticated with a MAC).
+         * Only applies up to TLS 1.2.
+         */
+        case MBEDTLS_SSL_MODE_STREAM:
+        {
+            break;
+        }
+#endif
+
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
+        /* Old-school CBC, with a MAC behind the padding.
+         * Unpadding and MAC verification have to be done very carefully
+         * to avoid a padding oracle attack. In particular, do not leak
+         * the correctness or amount of padding until the MAC has been
+         * verified, and don't leak it at all if the MAC doesn't match.
+         * This includes leakage through timing, so a big part of the
+         * processing needs to be constant-time.
+         * Only applies up to TLS 1.2.
+         */
+        case MBEDTLS_SSL_MODE_CBC:
+        {
+            break;
+        }
+#endif
+
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && \
+    defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
+        /* CBC with endcrypt-then-MAC. No particular constant-time
+         * precautions are necessary.
+         * Only applies up to TLS 1.2.
+         */
+        case MBEDTLS_SSL_MODE_CBC_ETM:
+        {
+            break;
+        }
+#endif
+
+#if defined(MBEDTLS_SSL_HAVE_AEAD)
+        /* The modern way.
+         * The only way since TLS 1.3.
+         */
+        case MBEDTLS_SSL_MODE_AEAD:
+        {
+            break;
+        }
+#endif
+
+        default:
+            MBEDTLS_SSL_DEBUG_MSG(1, ("Unsupported mode in mbedtls_ssl_decrypt_buf"));
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
     if (ssl_mode == MBEDTLS_SSL_MODE_STREAM) {
         /* The only supported stream cipher is "NULL",

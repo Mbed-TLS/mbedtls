@@ -611,6 +611,26 @@ int mbedtls_test_ssl_tls12_populate_session(mbedtls_ssl_session *session,
                                             const char *crt_file);
 
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+/**
+ * Locate an extension block in a TLS 1.3 handshake message.
+ *
+ * Supports ClientHello, ServerHello (including HelloRetryRequest),
+ * EncryptedExtensions, CertificateRequest, NewSessionTicket and Certificate.
+ * For Certificate, locate the first certificate entry's extension block.
+ *
+ * \param hs_type         Handshake message type (MBEDTLS_SSL_HS_*).
+ * \param buf             Message body, excluding the handshake header.
+ * \param buf_len         Length of the message body in bytes.
+ * \param extensions_len  On success, points to the extension block's two-byte
+ *                        length field, or NULL for an empty certificate list.
+ *
+ * \return 0 on success, -1 on a test assertion failure, or
+ *         MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL for a truncated message.
+ */
+int mbedtls_test_ssl_tls13_locate_extensions(unsigned int hs_type,
+                                             unsigned char *buf, size_t buf_len,
+                                             unsigned char **extensions_len);
+
 int mbedtls_test_ssl_tls13_populate_session(mbedtls_ssl_session *session,
                                             int ticket_len,
                                             int endpoint_type);

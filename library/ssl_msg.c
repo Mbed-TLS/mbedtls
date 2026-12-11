@@ -1811,6 +1811,10 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
             }
             mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
                                           auth_done, &correct, &padlen);
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+            MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
+                                  rec->buf + rec->data_offset, rec->data_len);
+#endif
             break;
         }
 #endif
@@ -1859,11 +1863,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
             MBEDTLS_SSL_DEBUG_MSG(1, ("Unsupported mode in mbedtls_ssl_decrypt_buf"));
             return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
-
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-    MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
-                          rec->buf + rec->data_offset, rec->data_len);
-#endif
 
     /*
      * Authenticate if not done yet.

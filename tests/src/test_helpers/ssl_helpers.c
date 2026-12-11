@@ -1816,8 +1816,8 @@ exit:
 /* Locate an extension vector in a TLS 1.3 handshake message.
  * For Certificate, select the first certificate entry. */
 int mbedtls_test_ssl_tls13_locate_extensions(unsigned int hs_type,
-                                   unsigned char *buf, size_t buf_len,
-                                   unsigned char **extensions_len)
+                                             unsigned char *buf, size_t buf_len,
+                                             unsigned char **extensions_len)
 {
     unsigned char *p = buf;
     unsigned char *end = buf + buf_len;

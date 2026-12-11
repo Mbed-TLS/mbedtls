@@ -1,4 +1,4 @@
 Bugfix
-   * Reject duplicate TLS 1.3 extensions in a single extension block,
-     returning illegal_parameter instead of continuing with
-     an inconsistent handshake.
+   * Reject duplicate recognized extension types in a single TLS 1.3
+     extension block with an illegal_parameter alert, preventing repeated
+     parsing of the same extension type. Addresses #6804.

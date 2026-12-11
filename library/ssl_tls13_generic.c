@@ -1655,7 +1655,8 @@ int mbedtls_ssl_tls13_check_received_extension(
         3, hs_msg_type, received_extension_type, "received");
 
     /* RFC 8446, section 4.2: An extension type must not appear twice
-     * in the same extension block. Treat as illegal_parameter on repeat. */
+     * in the same extension block. Check recognized types to prevent repeated
+     * parsing. Unrecognized types are ignored and share a single mask bit. */
     if (extension_id != MBEDTLS_SSL_EXT_ID_UNRECOGNIZED &&
         (ssl->handshake->received_extensions & extension_mask) != 0) {
         MBEDTLS_SSL_PRINT_EXT(

@@ -417,7 +417,7 @@ static int tls13_duplicate_extension(mbedtls_ssl_context *ssl,
     size_t input_buf_len;
 
     *extension_count = 0;
-    for (unsigned char *p = start; p < end; ) {
+    for (unsigned char *p = start; p < end;) {
         size_t len;
         TEST_LE_U(4, (size_t) (end - p));
         len = 4 + MBEDTLS_GET_UINT16_BE(p, 2);
@@ -5550,7 +5550,7 @@ exit:
 
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3 */
 void tls13_check_received_extension_duplicate(int hs_type,
-                                             int allowed_extensions_mask)
+                                              int allowed_extensions_mask)
 {
     mbedtls_ssl_context ssl;
     mbedtls_ssl_handshake_params *handshake = NULL;
@@ -5696,9 +5696,9 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
                                                   &server_options), 0);
 #if defined(MBEDTLS_SSL_ALPN)
         TEST_EQUAL(mbedtls_ssl_conf_alpn_protocols(&client_ep.conf,
-                                                    alpn_protocols), 0);
+                                                   alpn_protocols), 0);
         TEST_EQUAL(mbedtls_ssl_conf_alpn_protocols(&server_ep.conf,
-                                                    alpn_protocols), 0);
+                                                   alpn_protocols), 0);
 #endif /* MBEDTLS_SSL_ALPN */
 #if defined(MBEDTLS_SSL_SESSION_TICKETS)
         if (hs_type == MBEDTLS_SSL_HS_NEW_SESSION_TICKET) {
@@ -5709,28 +5709,53 @@ void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
         }
 #endif /* MBEDTLS_SSL_SESSION_TICKETS */
         TEST_EQUAL(mbedtls_test_mock_socket_connect(&client_ep.socket,
-                                                     &server_ep.socket, 4096), 0);
+                                                    &server_ep.socket, 4096), 0);
         receiver = endpoint == MBEDTLS_SSL_IS_CLIENT ? &client_ep.ssl : &server_ep.ssl;
         sender = endpoint == MBEDTLS_SSL_IS_CLIENT ? &server_ep.ssl : &client_ep.ssl;
 
         TEST_EQUAL(mbedtls_test_move_handshake_to_state(sender, receiver,
-                                                         send_state), 0);
+                                                        send_state), 0);
         TEST_EQUAL(mbedtls_ssl_handshake_step(sender), 0);
         TEST_EQUAL(mbedtls_ssl_flush_output(sender), 0);
         TEST_EQUAL(mbedtls_test_move_handshake_to_state(receiver, sender,
-                                                         receive_state), 0);
+                                                        receive_state), 0);
         TEST_EQUAL(mbedtls_ssl_tls13_fetch_handshake_msg(receiver, hs_type,
                                                          &buf, &buf_len), 0);
         receiver->keep_current_message = 1;
 
         TEST_EQUAL(mbedtls_test_ssl_tls13_locate_extensions(hs_type, buf, buf_len,
-                                            &extensions_len), 0);
+                                                            &extensions_len), 0);
         if (extensions_len == NULL) {
             break; /* Empty certificate list. */
         }
         size_t original_extensions_len = MBEDTLS_GET_UINT16_BE(extensions_len, 0);
+        if (hs_type == MBEDTLS_SSL_HS_CERTIFICATE && original_extensions_len == 0) {
+            /* Insert an extension into the empty Certificate block so we can
+             * duplicate it. Mark it as offered to avoid an unsolicited-extension
+             * error before the duplicate check. */
+
+            unsigned char *start = extensions_len + 2;
+            unsigned char *content_end = receiver->in_msg + receiver->in_msglen;
+#if defined(MBEDTLS_SSL_VARIABLE_BUFFER_LENGTH)
+            size_t input_buf_len = receiver->in_buf_len;
+#else
+            size_t input_buf_len = MBEDTLS_SSL_IN_BUFFER_LEN;
+#endif
+            TEST_LE_U((size_t) (content_end - receiver->in_buf) + 4, input_buf_len);
+            TEST_LE_U(receiver->in_hslen + 4, 0xffffffu);
+            TEST_LE_U(receiver->in_msglen + 4, 0xffffu);
+            memmove(start + 4, start, content_end - start);
+            MBEDTLS_PUT_UINT16_BE(MBEDTLS_TLS_EXT_STATUS_REQUEST, start, 0);
+            MBEDTLS_PUT_UINT16_BE(0, start, 2);
+            MBEDTLS_PUT_UINT16_BE(4, extensions_len, 0);
+            receiver->in_hslen += 4;
+            receiver->in_msglen += 4;
+            MBEDTLS_PUT_UINT24_BE(receiver->in_hslen - 4, receiver->in_msg, 1);
+            MBEDTLS_PUT_UINT16_BE(receiver->in_msglen, receiver->in_len, 0);
+            receiver->handshake->sent_extensions |= MBEDTLS_SSL_EXT_MASK(STATUS_REQUEST);
+        }
         TEST_EQUAL(tls13_duplicate_extension(receiver, extensions_len,
-                                              extension_index, &extension_count), 0);
+                                             extension_index, &extension_count), 0);
         if (extension_count != 0) {
             if (hs_type == MBEDTLS_SSL_HS_CERTIFICATE) {
                 /* The list length follows certificate_request_context. The

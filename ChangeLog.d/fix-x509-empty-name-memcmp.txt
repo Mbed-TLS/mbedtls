@@ -1,0 +1,4 @@
+Bugfix
+   * Fix undefined behaviour when comparing empty X.509 names: avoid
+     calling memcmp() with null pointers when the length is zero, which
+     could be reached by verifying an unparsed certificate. Fixes #11111.

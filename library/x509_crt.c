@@ -310,7 +310,7 @@ static int x509_string_cmp(const mbedtls_x509_buf *a, const mbedtls_x509_buf *b)
 {
     if (a->tag == b->tag &&
         a->len == b->len &&
-        memcmp(a->p, b->p, b->len) == 0) {
+        (b->len == 0 || memcmp(a->p, b->p, b->len) == 0)) {
         return 0;
     }
 
@@ -345,7 +345,7 @@ static int x509_name_cmp(const mbedtls_x509_name *a, const mbedtls_x509_name *b)
         /* type */
         if (a->oid.tag != b->oid.tag ||
             a->oid.len != b->oid.len ||
-            memcmp(a->oid.p, b->oid.p, b->oid.len) != 0) {
+            (b->oid.len != 0 && memcmp(a->oid.p, b->oid.p, b->oid.len) != 0)) {
             return -1;
         }
 
@@ -2442,7 +2442,7 @@ static int x509_crt_check_ee_locally_trusted(
     /* look for an exact match with trusted cert */
     for (cur = trust_ca; cur != NULL; cur = cur->next) {
         if (crt->raw.len == cur->raw.len &&
-            memcmp(crt->raw.p, cur->raw.p, crt->raw.len) == 0) {
+            (crt->raw.len == 0 || memcmp(crt->raw.p, cur->raw.p, crt->raw.len) == 0)) {
             return 0;
         }
     }

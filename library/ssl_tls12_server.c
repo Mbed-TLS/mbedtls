@@ -741,7 +741,7 @@ static int ssl_pick_cert(mbedtls_ssl_context *ssl,
         }
 
 #if defined(MBEDTLS_KEY_EXCHANGE_ECDSA_CERT_REQ_ALLOWED_ENABLED)
-        if (pk_alg == MBEDTLS_PK_ECDSA &&
+        if (PSA_ALG_IS_ECDSA(pk_alg) &&
             ssl_check_key_curve(&cur->cert->pk,
                                 ssl->handshake->curves_tls_id) != 0) {
             MBEDTLS_SSL_DEBUG_MSG(3, ("certificate mismatch: elliptic curve"));

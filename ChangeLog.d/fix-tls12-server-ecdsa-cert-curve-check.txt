@@ -1,0 +1,6 @@
+Bugfix
+   * Fix a TLS 1.2 server with several ECDSA certificates not taking the
+     client's supported elliptic curves into account when choosing which
+     certificate to send. The server could send a certificate on a curve that
+     the client does not support, which made the handshake fail even though
+     another configured certificate would have been accepted. Fixes #11123.

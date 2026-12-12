@@ -6206,23 +6206,92 @@ run_test "Authentication: hostname unset, client default, server picks PSK, 1.3"
          -C "x509_verify_cert() returned -" \
          -C "X509 - Certificate verification failed"
 
-# The purpose of the next test is to test the client's behaviour when receiving a server
-# certificate with an unsupported elliptic curve. This should not normally happen because
-# the client informs the server about the supported curves (to be fixed).
-# If that bug's fixed, the test needs to be altered to use a
-# different means to have the server ignoring the client's supported curve list.
-
+# A TLS 1.2 server must not select an ECDSA certificate whose curve the client
+# did not offer in the supported_groups extension. When the server has no
+# other certificate, no ECDHE-ECDSA ciphersuite is usable and the handshake
+# fails on the server side.
 requires_config_enabled PSA_WANT_ECC_SECP_R1_256
 requires_config_enabled PSA_WANT_ECC_SECP_R1_521
+requires_config_enabled MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
 run_test    "Authentication: server ECDSA p256v1, client required, p256v1 unsupported" \
-            "$P_SRV debug_level=1 key_file=$DATA_FILES_PATH/server5.key \
+            "$P_SRV debug_level=3 key_file=$DATA_FILES_PATH/server5.key \
              crt_file=$DATA_FILES_PATH/server5.crt" \
-            "$P_CLI force_version=tls12 debug_level=3 auth_mode=required groups=secp521r1" \
+            "$P_CLI force_version=tls12 debug_level=1 auth_mode=required groups=secp521r1" \
             1 \
-            -c "bad certificate (EC key curve)" \
-            -c "send alert level=2 message=43" \
-            -c "! Certificate verification flags" \
-            -c "! The certificate is signed with an unacceptable key (eg bad curve, RSA too short)"
+            -s "certificate mismatch: elliptic curve" \
+            -s "ciphersuite mismatch: no suitable certificate" \
+            -s "got ciphersuites in common, but none of them usable" \
+            -C "bad certificate (EC key curve)"
+
+# With a P-256 certificate and a P-384 certificate, the TLS 1.2 server must
+# pick the one whose curve the client supports, whatever the order in which
+# the certificates were configured.
+requires_config_enabled MBEDTLS_X509_CRT_PARSE_C
+requires_config_enabled MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
+requires_config_enabled PSA_WANT_ECC_SECP_R1_256
+requires_config_enabled PSA_WANT_ECC_SECP_R1_384
+requires_hash_alg SHA_256
+requires_hash_alg SHA_384
+requires_config_disabled MBEDTLS_X509_REMOVE_INFO
+run_test    "TLS 1.2 server certificate selection: ECDSA p256v1 + p384r1, client p384r1 only" \
+            "$P_SRV force_version=tls12 debug_level=3 \
+             crt_file=$DATA_FILES_PATH/ecdsa_secp256r1.crt key_file=$DATA_FILES_PATH/ecdsa_secp256r1.key \
+             crt_file2=$DATA_FILES_PATH/ecdsa_secp384r1.crt key_file2=$DATA_FILES_PATH/ecdsa_secp384r1.key" \
+            "$P_CLI force_version=tls12 debug_level=1 auth_mode=required groups=secp384r1" \
+            0 \
+            -s "certificate mismatch: elliptic curve" \
+            -s "ECDHE curve: secp384r1" \
+            -c "Verifying peer X.509 certificate... ok" \
+            -c "Ciphersuite is TLS-ECDHE-ECDSA" \
+            -c "EC key size       : 384 bits" \
+            -C "EC key size       : 256 bits" \
+            -C "bad certificate (EC key curve)" \
+            -S "error" \
+            -C "error"
+
+requires_config_enabled MBEDTLS_X509_CRT_PARSE_C
+requires_config_enabled MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
+requires_config_enabled PSA_WANT_ECC_SECP_R1_256
+requires_config_enabled PSA_WANT_ECC_SECP_R1_384
+requires_hash_alg SHA_256
+requires_hash_alg SHA_384
+requires_config_disabled MBEDTLS_X509_REMOVE_INFO
+run_test    "TLS 1.2 server certificate selection: ECDSA p384r1 + p256v1, client p256v1 only" \
+            "$P_SRV force_version=tls12 debug_level=3 \
+             crt_file=$DATA_FILES_PATH/ecdsa_secp384r1.crt key_file=$DATA_FILES_PATH/ecdsa_secp384r1.key \
+             crt_file2=$DATA_FILES_PATH/ecdsa_secp256r1.crt key_file2=$DATA_FILES_PATH/ecdsa_secp256r1.key" \
+            "$P_CLI force_version=tls12 debug_level=1 auth_mode=required groups=secp256r1" \
+            0 \
+            -s "certificate mismatch: elliptic curve" \
+            -s "ECDHE curve: secp256r1" \
+            -c "Verifying peer X.509 certificate... ok" \
+            -c "Ciphersuite is TLS-ECDHE-ECDSA" \
+            -c "EC key size       : 256 bits" \
+            -C "bad certificate (EC key curve)" \
+            -S "error" \
+            -C "error"
+
+# Negative case: when the client supports the curve of none of the server's
+# ECDSA certificates, the server must not send one of them.
+requires_config_enabled MBEDTLS_X509_CRT_PARSE_C
+requires_config_enabled MBEDTLS_KEY_EXCHANGE_ECDHE_ECDSA_ENABLED
+requires_config_enabled PSA_WANT_ECC_SECP_R1_256
+requires_config_enabled PSA_WANT_ECC_SECP_R1_384
+requires_config_enabled PSA_WANT_ECC_SECP_R1_521
+requires_hash_alg SHA_256
+requires_hash_alg SHA_384
+run_test    "TLS 1.2 server certificate selection: ECDSA p256v1 + p384r1, client p521r1 only" \
+            "$P_SRV force_version=tls12 debug_level=3 \
+             crt_file=$DATA_FILES_PATH/ecdsa_secp256r1.crt key_file=$DATA_FILES_PATH/ecdsa_secp256r1.key \
+             crt_file2=$DATA_FILES_PATH/ecdsa_secp384r1.crt key_file2=$DATA_FILES_PATH/ecdsa_secp384r1.key" \
+            "$P_CLI force_version=tls12 debug_level=1 auth_mode=required groups=secp521r1" \
+            1 \
+            -s "certificate mismatch: elliptic curve" \
+            -s "ciphersuite mismatch: no suitable certificate" \
+            -s "got ciphersuites in common, but none of them usable" \
+            -S "ECDHE curve: " \
+            -C "Verifying peer X.509 certificate" \
+            -C "bad certificate (EC key curve)"
 
 requires_config_enabled PSA_WANT_ECC_SECP_R1_256
 requires_config_enabled PSA_WANT_ECC_SECP_R1_521

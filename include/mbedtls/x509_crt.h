@@ -77,6 +77,7 @@ typedef struct mbedtls_x509_crt {
     mbedtls_x509_sequence ext_key_usage; /**< Optional list of extended key usage OIDs. */
 
     unsigned char MBEDTLS_PRIVATE(ns_cert_type); /**< Optional Netscape certificate type extension value: See the values in x509.h */
+    unsigned char MBEDTLS_PRIVATE(san_critical); /**< 1 if the Subject Alternative Names extension is marked critical, 0 otherwise. */
 
     mbedtls_x509_buf MBEDTLS_PRIVATE(sig);               /**< Signature: hash of the tbs part signed with the private key. */
     mbedtls_md_type_t MBEDTLS_PRIVATE(sig_md);           /**< Internal representation of the MD algorithm of the signature algorithm, e.g. MBEDTLS_MD_SHA256 */
@@ -613,9 +614,15 @@ int mbedtls_x509_crt_verify_info(char *buf, size_t size, const char *prefix,
  *
  *                 The provided DNS name will be matched against Subject
  *                 Alternative Name (SAN) entries of type dNSName if the SAN
- *                 extension is present; otherwise against CN components of the
- *                 Subject. (This behaviour was present in RFC 6125, removed in
- *                 RFC 9525, but we preserve it for improved compatibility.)
+ *                 extension is present. It is matched against CN components
+ *                 of the Subject instead if the SAN extension is absent, or
+ *                 if it is not critical and contains no dNSName, iPAddress or
+ *                 uniformResourceIdentifier entry. (This behaviour was present
+ *                 in RFC 6125, removed in RFC 9525, but we preserve it for
+ *                 improved compatibility.)
+ *
+ *                 A certificate with an empty Subject only matches if it is
+ *                 an end-entity certificate with a critical SAN extension.
  *
  *                 DNS name matching is case-insensitive. If the certificate
  *                 contains a wildcard, it is matched according to RFC 9525:

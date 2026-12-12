@@ -1024,6 +1024,7 @@ static int x509_get_crt_ext(unsigned char **p,
                                                              &crt->subject_alt_names)) != 0) {
                     return ret;
                 }
+                crt->san_critical = is_critical ? 1 : 0;
                 break;
 
             case MBEDTLS_X509_EXT_NS_CERT_TYPE:
@@ -3046,7 +3047,34 @@ static int x509_crt_infer_name_type(const char *cn, void *ip, size_t *ip_len)
 }
 
 /*
+ * Return 1 if the SAN contains a name type that identifies a host
+ * (DNS name, IP address or URI), 0 otherwise.
+ */
+static int x509_crt_san_has_host_id(const mbedtls_x509_sequence *san)
+{
+    for (const mbedtls_x509_sequence *cur = san; cur != NULL; cur = cur->next) {
+        switch ((unsigned char) cur->buf.tag & MBEDTLS_ASN1_TAG_VALUE_MASK) {
+            case MBEDTLS_X509_SAN_DNS_NAME:
+            case MBEDTLS_X509_SAN_IP_ADDRESS:
+            case MBEDTLS_X509_SAN_UNIFORM_RESOURCE_IDENTIFIER:
+                return 1;
+            default:
+                break;
+        }
+    }
+    return 0;
+}
+
+/*
  * Verify the requested CN - only call this if cn is not NULL!
+ *
+ * If the certificate has a subjectAltName extension, the name is checked
+ * against it first. The subject CN is used as a fallback only when the
+ * extension is not critical (X.509 9.3.2.1) and contains no DNS name,
+ * IP address or URI (RFC 6125 6.4.4).
+ *
+ * An empty subject is only acceptable in an end-entity certificate with a
+ * critical subjectAltName extension (X.509 7.2.1).
  */
 static void x509_crt_verify_name(const mbedtls_x509_crt *crt,
                                  const char *cn,
@@ -3059,19 +3087,32 @@ static void x509_crt_verify_name(const mbedtls_x509_crt *crt,
 
     int name_type = x509_crt_infer_name_type(cn, ip, &ip_len);
     size_t cn_len = strlen(cn);
+    int subject_is_empty = (crt->subject.oid.p == NULL);
 
     if (crt->ext_types & MBEDTLS_X509_EXT_SUBJECT_ALT_NAME) {
+        int san_ret;
+
         if (name_type == MBEDTLS_X509_SAN_IP_ADDRESS) {
-            if (x509_crt_check_san(&crt->subject_alt_names,
-                                   (const char *) ip, ip_len, name_type) == 0) {
+            san_ret = x509_crt_check_san(&crt->subject_alt_names,
+                                         (const char *) ip, ip_len, name_type);
+        } else {
+            san_ret = x509_crt_check_san(&crt->subject_alt_names,
+                                         cn, cn_len, name_type);
+        }
+        if (san_ret == 0) {
+            if (!subject_is_empty || (crt->san_critical && !crt->ca_istrue)) {
                 return;
             }
-        } else if (x509_crt_check_san(&crt->subject_alt_names,
-                                      cn, cn_len, name_type) == 0) {
-            return;
+            goto mismatch;
         }
-    } else if (name_type == MBEDTLS_X509_SAN_DNS_NAME ||
-               name_type == MBEDTLS_X509_SAN_NONE) {
+        if (crt->san_critical ||
+            x509_crt_san_has_host_id(&crt->subject_alt_names)) {
+            goto mismatch;
+        }
+    }
+
+    if (name_type == MBEDTLS_X509_SAN_DNS_NAME ||
+        name_type == MBEDTLS_X509_SAN_NONE) {
         const mbedtls_x509_name *name;
         for (name = &crt->subject; name != NULL; name = name->next) {
             if (MBEDTLS_OID_CMP(MBEDTLS_OID_AT_CN, &name->oid) != 0) {
@@ -3092,6 +3133,7 @@ static void x509_crt_verify_name(const mbedtls_x509_crt *crt,
         }
     }
 
+mismatch:
     *flags |= MBEDTLS_X509_BADCERT_CN_MISMATCH;
 }
 

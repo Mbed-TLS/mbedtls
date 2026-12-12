@@ -74,6 +74,15 @@
 /* Error space gap */
 /**
  * Received NewSessionTicket Post Handshake Message.
+ *
+ * This is not a failure: it is a notification. It can only be returned on a
+ * TLS 1.3 client, by mbedtls_ssl_read(), when the server has sent a valid
+ * NewSessionTicket message after the handshake was completed. The ticket has
+ * been processed and the connection is still usable. The application can
+ * call mbedtls_ssl_get_session() to export the session containing the new
+ * ticket for later resumption, and should then call mbedtls_ssl_read() again
+ * to carry on.
+ *
  * This error code is experimental and may be changed or removed without notice.
  */
 #define MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET       -0x7B00

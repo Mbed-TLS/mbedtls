@@ -2519,6 +2519,11 @@ static int x509_crt_verify_chain(
     if (mbedtls_x509_time_gmtime(mbedtls_time(NULL), &now) != 0) {
         return MBEDTLS_ERR_X509_FATAL_ERROR;
     }
+#else
+    /* Without MBEDTLS_HAVE_TIME_DATE, now is passed by pointer to functions
+     * that ignore it. Set it anyway so that compilers don't warn that it is
+     * uninitialized. */
+    memset(&now, 0, sizeof(now));
 #endif
 
 #if defined(MBEDTLS_ECP_RESTARTABLE)

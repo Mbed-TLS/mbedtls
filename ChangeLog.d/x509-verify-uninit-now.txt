@@ -1,0 +1,4 @@
+Bugfix
+   * Fix a build failure with Clang 21 and above when MBEDTLS_HAVE_TIME_DATE
+     is disabled, due to -Wuninitialized-const-pointer in
+     x509_crt_verify_chain(). Reported by ryancog. Fixes #10691.

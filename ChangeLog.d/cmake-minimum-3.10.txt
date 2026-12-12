@@ -1,0 +1,5 @@
+Changes
+   * The minimum CMake version is now 3.10.2, as the CMakeLists.txt comment
+     already documented. This removes CMake 4's deprecation warning about
+     compatibility with versions older than 3.10, which every project that
+     adds this library as a subdirectory sees.

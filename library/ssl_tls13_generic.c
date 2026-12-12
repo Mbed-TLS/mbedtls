@@ -549,7 +549,11 @@ int mbedtls_ssl_tls13_parse_certificate(mbedtls_ssl_context *ssl,
                 break;
             case MBEDTLS_ERR_X509_UNKNOWN_OID:
                 /* Ignore certificate with an unknown algorithm: maybe a
-                   prior certificate was already trusted. */
+                   prior certificate was already trusted.
+                   Clear the error, as in the TLS 1.2 code: the certificate
+                   has been skipped, the message is still valid, and `ret`
+                   is returned by this function. */
+                ret = 0;
                 break;
 
             case MBEDTLS_ERR_X509_ALLOC_FAILED:

@@ -5579,6 +5579,93 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_TEST_HOOKS:MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_SRV_C:MBEDTLS_SSL_KEEP_PEER_CERTIFICATE:MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED:MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED:MBEDTLS_TEST_AT_LEAST_ONE_TLS1_3_CIPHERSUITE:PSA_WANT_ALG_SHA_256:PSA_WANT_ALG_ECDH:PSA_WANT_ALG_ECDSA_ANY:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384 */
+void tls13_server_certificate_msg_unknown_oid_last(data_t *crt)
+{
+    int ret = -1;
+    mbedtls_test_ssl_endpoint client_ep, server_ep;
+    unsigned char *buf, *end, *msg = NULL, *p;
+    size_t buf_len, msg_len, list_len;
+    size_t entry_len = 3 + crt->len + 2;
+    mbedtls_test_handshake_test_options client_options;
+    mbedtls_test_handshake_test_options server_options;
+
+    memset(&client_ep, 0, sizeof(client_ep));
+    memset(&server_ep, 0, sizeof(server_ep));
+
+    mbedtls_test_init_handshake_options(&client_options);
+    MD_OR_USE_PSA_INIT();
+
+    client_options.pk_alg = MBEDTLS_PK_ECDSA;
+    client_options.client_min_version = MBEDTLS_SSL_VERSION_TLS1_3;
+    client_options.client_max_version = MBEDTLS_SSL_VERSION_TLS1_3;
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init(&client_ep, MBEDTLS_SSL_IS_CLIENT,
+                                              &client_options), 0);
+
+    mbedtls_test_init_handshake_options(&server_options);
+    server_options.pk_alg = MBEDTLS_PK_ECDSA;
+    server_options.server_min_version = MBEDTLS_SSL_VERSION_TLS1_3;
+    server_options.server_max_version = MBEDTLS_SSL_VERSION_TLS1_3;
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init(&server_ep, MBEDTLS_SSL_IS_SERVER,
+                                              &server_options), 0);
+
+    TEST_EQUAL(mbedtls_test_mock_socket_connect(&(client_ep.socket),
+                                                &(server_ep.socket), 1024), 0);
+
+    /* Get the server's Certificate message from a live handshake. */
+    TEST_EQUAL(mbedtls_test_move_handshake_to_state(
+                   &(server_ep.ssl), &(client_ep.ssl),
+                   MBEDTLS_SSL_CERTIFICATE_VERIFY), 0);
+    TEST_EQUAL(mbedtls_ssl_flush_output(&(server_ep.ssl)), 0);
+    TEST_EQUAL(mbedtls_test_move_handshake_to_state(
+                   &(client_ep.ssl), &(server_ep.ssl),
+                   MBEDTLS_SSL_SERVER_CERTIFICATE), 0);
+    TEST_EQUAL(mbedtls_ssl_tls13_fetch_handshake_msg(
+                   &(client_ep.ssl), MBEDTLS_SSL_HS_CERTIFICATE,
+                   &buf, &buf_len), 0);
+
+    /* Append a certificate that fails to parse with UNKNOWN_OID as the last
+     * entry of the chain, with no certificate extensions. This is what a
+     * server does when it sends a root that the client cannot parse, for
+     * example a SHA-256/RSA root to an RSA-less client. */
+    list_len = ((size_t) buf[1] << 16) | ((size_t) buf[2] << 8) | buf[3];
+    msg_len = buf_len + entry_len;
+    TEST_ASSERT((msg = mbedtls_calloc(1, msg_len)) != NULL);
+    memcpy(msg, buf, buf_len);
+
+    p = msg + buf_len;
+    p[0] = (unsigned char) (crt->len >> 16);
+    p[1] = (unsigned char) (crt->len >> 8);
+    p[2] = (unsigned char) crt->len;
+    memcpy(p + 3, crt->x, crt->len);
+    p[3 + crt->len] = 0;
+    p[3 + crt->len + 1] = 0;
+
+    list_len += entry_len;
+    msg[1] = (unsigned char) (list_len >> 16);
+    msg[2] = (unsigned char) (list_len >> 8);
+    msg[3] = (unsigned char) list_len;
+
+    end = msg + msg_len;
+    ret = mbedtls_ssl_tls13_parse_certificate(&(client_ep.ssl), msg, end);
+
+    /* Skipping an unparseable certificate must not fail the message. */
+    TEST_EQUAL(ret, 0);
+
+    /* The skipped certificate must not be left in the peer chain. */
+    TEST_ASSERT(client_ep.ssl.session_negotiate->peer_cert != NULL);
+    TEST_ASSERT(client_ep.ssl.session_negotiate->peer_cert->next == NULL);
+
+exit:
+    mbedtls_free(msg);
+    mbedtls_test_ssl_endpoint_free(&client_ep);
+    mbedtls_test_ssl_endpoint_free(&server_ep);
+    mbedtls_test_free_handshake_options(&client_options);
+    mbedtls_test_free_handshake_options(&server_options);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_SRV_C:MBEDTLS_TEST_AT_LEAST_ONE_TLS1_3_CIPHERSUITE:MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED:PSA_WANT_ALG_SHA_256:PSA_WANT_ALG_ECDH:PSA_WANT_ALG_ECDSA_ANY:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384 */
 void reject_hrr_selecting_unoffered_group(void)
 {

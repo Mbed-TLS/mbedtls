@@ -1,0 +1,6 @@
+Bugfix
+   * Fix TLS 1.3 client handshakes failing when the last certificate in
+     the server's chain could not be parsed with
+     MBEDTLS_ERR_X509_UNKNOWN_OID. Such a certificate is skipped, as in
+     TLS 1.2, but the error was still returned at the end of the
+     Certificate message. Fixes #11122.

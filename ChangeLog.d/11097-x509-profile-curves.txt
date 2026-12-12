@@ -1,0 +1,10 @@
+Features
+   * Add public curve identifiers MBEDTLS_X509_CURVE_xxx (declared in
+     mbedtls/x509_crt.h) for building the allowed_curves field of
+     mbedtls_x509_crt_profile with MBEDTLS_X509_ID_FLAG(). This provides an
+     official way to choose which elliptic curves are allowed when
+     verifying X.509 certificate chains, replacing the undocumented use of
+     the private MBEDTLS_ECP_DP_xxx identifiers, whose numeric values are
+     unchanged. Applications migrating from Mbed TLS 3.x must rebuild the
+     allowed_curves bitmask from the new identifiers, as the numeric values
+     of the curve identifiers changed in Mbed TLS 4.0. Fixes #11097.

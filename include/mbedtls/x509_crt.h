@@ -96,10 +96,39 @@ typedef struct mbedtls_x509_crt {
 mbedtls_x509_crt;
 
 /**
- * Build flag from an algorithm/curve identifier (pk, md, ecp)
+ * Build flag from an algorithm/curve identifier (pk, md, curve)
  * Since 0 is always XXX_NONE, ignore it.
  */
 #define MBEDTLS_X509_ID_FLAG(id)   (1 << ((id) - 1))
+
+/**
+ * Curve identifiers for use in mbedtls_x509_crt_profile::allowed_curves.
+ *
+ * Build the bitmask by ORing flags built with MBEDTLS_X509_ID_FLAG(),
+ * for example:
+ * `MBEDTLS_X509_ID_FLAG( MBEDTLS_X509_CURVE_SECP256R1 )`.
+ *
+ * The numeric values are identical to the values of the corresponding
+ * \c MBEDTLS_ECP_DP_xxx identifiers of the private \c mbedtls_ecp_group_id
+ * enumeration, which Mbed TLS 4.x applications may currently pick up from
+ * an installed private header. Such applications keep working unchanged
+ * when switching to these official identifiers.
+ *
+ * \note The values differ from the Mbed TLS 3.x curve identifiers:
+ *       applications migrating from Mbed TLS 3.x must rebuild the
+ *       \c allowed_curves bitmask from these identifiers.
+ */
+typedef enum {
+    MBEDTLS_X509_CURVE_SECP256R1 = 1,  /**< Domain parameters for the 256-bit curve defined by FIPS 186-4 and SEC1. */
+    MBEDTLS_X509_CURVE_SECP384R1 = 2,  /**< Domain parameters for the 384-bit curve defined by FIPS 186-4 and SEC1. */
+    MBEDTLS_X509_CURVE_SECP521R1 = 3,  /**< Domain parameters for the 521-bit curve defined by FIPS 186-4 and SEC1. */
+    MBEDTLS_X509_CURVE_BP256R1 = 4,    /**< Domain parameters for 256-bit Brainpool curve. */
+    MBEDTLS_X509_CURVE_BP384R1 = 5,    /**< Domain parameters for 384-bit Brainpool curve. */
+    MBEDTLS_X509_CURVE_BP512R1 = 6,    /**< Domain parameters for 512-bit Brainpool curve. */
+    MBEDTLS_X509_CURVE_CURVE25519 = 7, /**< Domain parameters for Curve25519. */
+    MBEDTLS_X509_CURVE_SECP256K1 = 8,  /**< Domain parameters for 256-bit "Koblitz" curve. */
+    MBEDTLS_X509_CURVE_CURVE448 = 9,   /**< Domain parameters for Curve448. */
+} mbedtls_x509_curve_id;
 
 /**
  * Security profile for certificate verification.
@@ -125,13 +154,22 @@ mbedtls_x509_crt;
  *  my_profile.allowed_mds = MBEDTLS_X509_ID_FLAG( MBEDTLS_MD_SHA256 );
  *  my_profile.allowed_pks = MBEDTLS_X509_ID_FLAG( MBEDTLS_PK_RSA );
  *  my_profile.rsa_min_bitlen = 3072;
+ *
+ * Or to allow only certificates with NIST P-256 or P-384 keys:
+ *
+ *  mbedtls_x509_crt_profile my_profile = mbedtls_x509_crt_profile_default;
+ *  my_profile.allowed_curves = MBEDTLS_X509_ID_FLAG( MBEDTLS_X509_CURVE_SECP256R1 ) |
+ *                              MBEDTLS_X509_ID_FLAG( MBEDTLS_X509_CURVE_SECP384R1 );
  */
 typedef struct mbedtls_x509_crt_profile {
     uint32_t allowed_mds;       /**< MDs for signatures         */
     uint32_t allowed_pks;       /**< PK algs for public keys;
                                  *   this applies to all certificates
                                  *   in the provided chain.     */
-    uint32_t allowed_curves;    /**< Elliptic curves for ECDSA  */
+    uint32_t allowed_curves;    /**< Elliptic curves for ECDSA;
+                                 *   build with MBEDTLS_X509_ID_FLAG()
+                                 *   and MBEDTLS_X509_CURVE_xxx
+                                 *   identifiers.                 */
     uint32_t rsa_min_bitlen;    /**< Minimum size for RSA keys  */
 }
 mbedtls_x509_crt_profile;

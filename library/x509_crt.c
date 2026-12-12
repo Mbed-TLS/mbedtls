@@ -83,6 +83,40 @@ typedef struct {
  */
 #define X509_MAX_VERIFY_CHAIN_SIZE    (MBEDTLS_X509_MAX_INTERMEDIATE_CA + 2)
 
+/*
+ * The public curve identifiers used in profile bitmasks must have the same
+ * values as the private group identifiers returned by
+ * mbedtls_pk_get_ec_group_id(), which x509_profile_check_key() tests the
+ * profile bits against.
+ */
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_SECP256R1 ==
+                      (int) MBEDTLS_ECP_DP_SECP256R1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_SECP384R1 ==
+                      (int) MBEDTLS_ECP_DP_SECP384R1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_SECP521R1 ==
+                      (int) MBEDTLS_ECP_DP_SECP521R1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_BP256R1 ==
+                      (int) MBEDTLS_ECP_DP_BP256R1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_BP384R1 ==
+                      (int) MBEDTLS_ECP_DP_BP384R1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_BP512R1 ==
+                      (int) MBEDTLS_ECP_DP_BP512R1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_CURVE25519 ==
+                      (int) MBEDTLS_ECP_DP_CURVE25519,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_SECP256K1 ==
+                      (int) MBEDTLS_ECP_DP_SECP256K1,
+                      "Curve identifier mismatch");
+MBEDTLS_STATIC_ASSERT((int) MBEDTLS_X509_CURVE_CURVE448 ==
+                      (int) MBEDTLS_ECP_DP_CURVE448,
+                      "Curve identifier mismatch");
+
 /* Default profile. Do not remove items unless there are serious security
  * concerns. */
 const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_default =
@@ -98,12 +132,12 @@ const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_default =
 #if defined(PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY)
     /* Curves at or above 128-bit security level. Note that this selection
      * should be aligned with ssl_preset_default_curves in ssl_tls.c. */
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP256R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP384R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP521R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_BP256R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_BP384R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_BP512R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP256R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP384R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP521R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_BP256R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_BP384R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_BP512R1) |
     0,
 #else /* PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY */
     0,
@@ -122,13 +156,13 @@ const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_next =
     0xFFFFFFF, /* Any PK alg    */
 #if defined(PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY)
     /* Curves at or above 128-bit security level. */
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP256R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP384R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP521R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_BP256R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_BP384R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_BP512R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP256K1),
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP256R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP384R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP521R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_BP256R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_BP384R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_BP512R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP256K1),
 #else
     0,
 #endif
@@ -148,8 +182,8 @@ const mbedtls_x509_crt_profile mbedtls_x509_crt_profile_suiteb =
     MBEDTLS_X509_ID_FLAG(MBEDTLS_PK_ECKEY),
 #if defined(PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY)
     /* Only NIST P-256 and P-384 */
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP256R1) |
-    MBEDTLS_X509_ID_FLAG(MBEDTLS_ECP_DP_SECP384R1),
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP256R1) |
+    MBEDTLS_X509_ID_FLAG(MBEDTLS_X509_CURVE_SECP384R1),
 #else /* PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY */
     0,
 #endif /* PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY */

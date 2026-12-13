@@ -1,0 +1,5 @@
+Bugfix
+   * Reject an id-ecPublicKey key whose AlgorithmIdentifier has no
+     parameters before trying to parse them as a SpecifiedECDomain, instead
+     of doing pointer arithmetic on a null pointer. This only affected builds
+     with MBEDTLS_PK_PARSE_EC_EXTENDED, which is enabled by default.

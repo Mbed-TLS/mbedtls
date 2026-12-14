@@ -1546,8 +1546,7 @@ static int mbedtls_ssl_decrypt_cbc_op(
  * On exit from this function:
  * - `*p_correct` indicates whether there was correct TLS padding.
  * - `*p_padlen <= rec->data_len` in all cases.
- * - If there was correct padding and `auth_done == 0` (i.e. when
- *   not using encrypt-then-MAC), then
+ * - If there was correct padding, then
  *   `*p_padlen + transform->maclen <= rec->data_len`.
  *
  * With a CBC cipher, when encrypt-then-MAC is not used, `*p_correct` and
@@ -1560,7 +1559,6 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
     mbedtls_ssl_context const *ssl,
     const mbedtls_ssl_transform *transform,
     const mbedtls_record *rec,
-    int auth_done,
     mbedtls_ct_condition_t *p_correct,
     size_t *p_padlen)
 {
@@ -1584,27 +1582,19 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
 
     padlen = data[rec->data_len - 1];
 
-    if (auth_done == 1) {
-        const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
-            rec->data_len,
-            padlen + 1);
-        correct = mbedtls_ct_bool_and(ge, correct);
-        padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
-    } else {
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
-        if (rec->data_len < transform->maclen + padlen + 1) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < maclen (%zu) + padlen (%zu)",
-                                      rec->data_len,
-                                      transform->maclen,
-                                      padlen + 1));
-        }
-#endif
-        const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
-            rec->data_len,
-            transform->maclen + padlen + 1);
-        correct = mbedtls_ct_bool_and(ge, correct);
-        padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
+    if (rec->data_len < transform->maclen + padlen + 1) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < maclen (%zu) + padlen (%zu)",
+                                  rec->data_len,
+                                  transform->maclen,
+                                  padlen + 1));
     }
+#endif
+    const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
+        rec->data_len,
+        transform->maclen + padlen + 1);
+    correct = mbedtls_ct_bool_and(ge, correct);
+    padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
 
     padlen++;
 
@@ -1750,6 +1740,59 @@ exit:
 }
 #endif
 
+#if (defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC))
+/* Naive CBC unpadding. This must only be used if the input has passed
+ * a MAC verification, i.e. only with encrypt-then-MAC.
+ *
+ * We signal "invalid MAC" on bad padding, so that it results in a
+ * bad_record_mac alert. Although it would be ok for security to use
+ * a different alert, RFC 7366 does not mention alerts, so the
+ * provision on alerts in RFC 5246 §7.2 applies.
+ */
+static int mbedtls_ssl_decrypt_cbc_naive_unpad(
+    mbedtls_ssl_context const *ssl,
+    const mbedtls_record *rec,
+    size_t *p_padlen)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    const unsigned char *const data = rec->buf + rec->data_offset;
+
+    if (rec->data_len == 0) {
+        /* This shouldn't happen because mbedtls_ssl_decrypt_cbc_op()
+         * insists on having at least one block. But check here for
+         * robustness. */
+        MBEDTLS_SSL_DEBUG_MSG(1, ("Empty plaintext found when expected to peel off the padding"));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    /* padlen = number of padding bytes, excluding the padlen byte itself */
+    size_t padlen = data[rec->data_len - 1];
+
+    if (rec->data_len - 1 < padlen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("%zu bytes available but padlen=%zu",
+                                  rec->data_len, padlen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    const unsigned char *const padding = data + rec->data_len - 1 - padlen;
+    for (size_t i = 0; i < padlen; i++) {
+        if (padding[i] != padlen) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("Wrong padding byte at offset %zu: 0x%02x != 0x%02zu",
+                                      i, padding[i], padlen));
+            return MBEDTLS_ERR_SSL_INVALID_MAC;
+        }
+    }
+
+    /* *p_padlen = number of padding bytes to strip, including the padlen
+     * byte itself */
+    *p_padlen = padlen + 1;
+    return 0;
+}
+#endif
+
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
@@ -1822,7 +1865,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
              * since this would feed an oracle attack. See RFC 4346 and
              * its CBCTIME reference. */
             mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
-                                          0, &correct, &padlen);
+                                          &correct, &padlen);
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
             MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
@@ -1856,8 +1899,6 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_CBC_ETM:
         {
-            size_t padlen = 0;
-            mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
             int ret = mbedtls_ssl_decrypt_verify_mac(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
@@ -1866,12 +1907,12 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
             if (ret != 0) {
                 return ret;
             }
-            mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
-                                          1, &correct, &padlen);
-            rec->data_len -= padlen;
-            if (correct == MBEDTLS_CT_FALSE) {
-                return MBEDTLS_ERR_SSL_INVALID_MAC;
+            size_t padlen = 0;
+            ret = mbedtls_ssl_decrypt_cbc_naive_unpad(ssl, rec, &padlen);
+            if (ret != 0) {
+                return ret;
             }
+            rec->data_len -= padlen;
             break;
         }
 #endif

@@ -43,8 +43,7 @@ static int local_err_translation(psa_status_t status)
 }
 #define PSA_TO_MBEDTLS_ERR(status) local_err_translation(status)
 
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
-
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
 
 #if defined(PSA_WANT_ALG_SHA_384)
 #define MAX_HASH_BLOCK_LENGTH PSA_HASH_BLOCK_LENGTH(PSA_ALG_SHA_384)
@@ -174,8 +173,7 @@ cleanup:
 
 #undef MAX_HASH_BLOCK_LENGTH
 
-
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_MAC */
+#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
 
 static uint32_t ssl_get_hs_total_len(mbedtls_ssl_context const *ssl);
 
@@ -1371,8 +1369,17 @@ static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
 }
 #endif
 
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
-static int mbedtls_ssl_decrypt_verify_ciphertext(
+#if (defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)) || \
+    defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
+/* Simple MAC verification. Used for null-encryption cipher suites, and
+ * for encrypt-then-MAC (CBC with ETM).
+ *
+ * CBC without EtM needs a different approach because the offset at which
+ * the MAC is checked must not leak through a side channel such as
+ * memory access timings, otherwise it may enable a padding oracle attack.
+ * That is done in mbedtls_ssl_decrypt_verify_plaintext().
+ */
+static int mbedtls_ssl_decrypt_verify_mac(
     mbedtls_ssl_context const *ssl,
     const mbedtls_ssl_transform *transform,
     mbedtls_record *rec)
@@ -1646,9 +1653,7 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
     *p_padlen = padlen;
     *p_correct = correct;
 }
-#endif
 
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
 static int mbedtls_ssl_decrypt_verify_plaintext(
     mbedtls_ssl_context const *ssl,
     const mbedtls_ssl_transform *transform,
@@ -1783,14 +1788,9 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_STREAM:
         {
-            mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
-            int ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
-                                                           &correct, 0);
+            int ret = mbedtls_ssl_decrypt_verify_mac(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
-            }
-            if (correct == MBEDTLS_CT_FALSE) {
-                return MBEDTLS_ERR_SSL_INVALID_MAC;
             }
             break;
         }
@@ -1858,7 +1858,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         {
             size_t padlen = 0;
             mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
-            int ret = mbedtls_ssl_decrypt_verify_ciphertext(ssl, transform, rec);
+            int ret = mbedtls_ssl_decrypt_verify_mac(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
             }

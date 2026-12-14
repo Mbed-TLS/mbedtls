@@ -305,6 +305,11 @@ static int pk_ecc_group_id_from_specified(const mbedtls_asn1_buf *params,
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     mbedtls_ecp_group grp;
 
+    if (!pk_ecc_tag_is_specified_ec_domain(params->tag)) {
+        return MBEDTLS_ERROR_ADD(MBEDTLS_ERR_PK_KEY_INVALID_FORMAT,
+                                 MBEDTLS_ERR_ASN1_UNEXPECTED_TAG);
+    }
+
     mbedtls_ecp_group_init(&grp);
 
     if ((ret = pk_group_from_specified(params, &grp)) != 0) {

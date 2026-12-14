@@ -1556,7 +1556,12 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     (void) ssl;                 /* only used for debug */
 #endif
 
+    /* data = payload || MAC || padding */
     const unsigned char *const data = rec->buf + rec->data_offset;
+    size_t const data_length = rec->data_len;
+    size_t const mac_length = transform->maclen;
+    mbedtls_svc_key_id_t const mac_key = transform->psa_mac_dec;
+    psa_algorithm_t const mac_alg = transform->psa_mac_alg;
 
     /* Extract the additional data to authenticate.
      * Note that we haven't stripped the padding yet, so the
@@ -1570,31 +1575,31 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
                                      transform->taglen);
 
     /* Check that there is room for the MAC plus the padding length byte. */
-    if (rec->data_len < transform->maclen + 1) {
+    if (data_length < mac_length + 1) {
         MBEDTLS_SSL_DEBUG_MSG(1,
                               ("Record too short for MAC: %zu < %zu + 1",
-                               rec->data_len, transform->maclen));
+                               data_length, mac_length));
         return MBEDTLS_ERR_SSL_INVALID_MAC;
     }
 
-    size_t padlen = data[rec->data_len - 1];
+    size_t padlen = data[data_length - 1];
 
     mbedtls_ct_condition_t correct = mbedtls_ct_uint_ge(
-        rec->data_len,
-        transform->maclen + padlen + 1);
+        data_length,
+        mac_length + padlen + 1);
     padlen  = mbedtls_ct_size_if_else_0(correct, padlen);
 
     /* At this point:
      * - If correct is true, then we have checked that
-     *   data_len >= maclen + padlen + 1 (initial value of correct).
+     *   data_length >= mac_length + padlen + 1 (initial value of correct).
      * - If correct is false, then padlen = 0 and we have checked that
-     *   data_len >= maclen + 1 (first length check above).
-     * Thus data_len >= maclen + padlen + 1 in all cases.
+     *   data_length >= mac_length + 1 (first length check above).
+     * Thus data_length >= mac_length + padlen + 1 in all cases.
      */
 
     padlen++;
 
-    /* Now data_len >= maclen + padlen. */
+    /* Now data_length >= mac_length + padlen. */
 
     /* The padding check involves a series of up to 256
      * consecutive memory reads at the end of the record
@@ -1607,12 +1612,12 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
 
     /* Index of first padding byte; it has been ensured above
      * that the subtraction is safe. */
-    size_t const padding_idx = rec->data_len - padlen;
-    size_t const num_checks = rec->data_len <= 256 ? rec->data_len : 256;
-    size_t const start_idx = rec->data_len - num_checks;
+    size_t const padding_idx = data_length - padlen;
+    size_t const num_checks = data_length <= 256 ? data_length : 256;
+    size_t const start_idx = data_length - num_checks;
     size_t idx;
 
-    for (idx = start_idx; idx < rec->data_len; idx++) {
+    for (idx = start_idx; idx < data_length; idx++) {
         /* pad_count += (idx >= padding_idx) &&
          *              (check[idx] == padlen - 1);
          */
@@ -1627,11 +1632,11 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     padlen = mbedtls_ct_size_if_else_0(correct, padlen);
 
     /* Before the last assignment to padlen, we had
-     * data_len >= maclen + padlen + 1. Now padlen may have shrunk to 0.
+     * data_length >= mac_length + padlen + 1. Now padlen may have shrunk to 0.
      * Whether it changed or not, we still have
-     * data_len >= maclen + padlen + 1. */
+     * data_length >= mac_length + padlen + 1. */
 
-    size_t payload_len = rec->data_len - padlen - transform->maclen;
+    size_t payload_len = data_length - padlen - mac_length;
     /* Fix the payload length in the additional authenticated data */
     MBEDTLS_PUT_UINT16_BE(payload_len, add_data, add_data_len - 2);
 
@@ -1644,11 +1649,10 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
      * The next two sizes are the minimum and maximum values of
      * payload_length over all padlen values.
      */
-    const size_t max_len = rec->data_len - transform->maclen;
+    const size_t max_len = data_length - mac_length;
     const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
 
-    int ret = mbedtls_ct_hmac(transform->psa_mac_dec,
-                              transform->psa_mac_alg,
+    int ret = mbedtls_ct_hmac(mac_key, mac_alg,
                               add_data, add_data_len,
                               data, payload_len,
                               min_len, max_len,
@@ -1660,10 +1664,9 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     mbedtls_ct_memcpy_offset(mac_peer, data,
                              payload_len,
                              min_len, max_len,
-                             transform->maclen);
+                             mac_length);
 
-    if (mbedtls_ct_memcmp(mac_peer, mac_expect,
-                          transform->maclen) != 0) {
+    if (mbedtls_ct_memcmp(mac_peer, mac_expect, mac_length) != 0) {
         correct = MBEDTLS_CT_FALSE;
     }
 
@@ -1677,8 +1680,8 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     }
 
 exit:
-    mbedtls_platform_zeroize(mac_peer, transform->maclen);
-    mbedtls_platform_zeroize(mac_expect, transform->maclen);
+    mbedtls_platform_zeroize(mac_peer, mac_length);
+    mbedtls_platform_zeroize(mac_expect, mac_length);
 
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_decrypt_cbc_unpad_and_verify", ret);

@@ -196,6 +196,7 @@ void mbedtls_ssl_set_timer(mbedtls_ssl_context *ssl, uint32_t millisecs)
 /*
  * Return -1 is timer is expired, 0 if it isn't.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_check_timer(mbedtls_ssl_context *ssl)
 {
     if (ssl->f_get_timer == NULL) {
@@ -781,6 +782,7 @@ static void ssl_build_record_nonce(unsigned char *dst_iv,
 }
 #endif /* MBEDTLS_SSL_HAVE_AEAD */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_encrypt_buf(mbedtls_ssl_context *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
@@ -1267,6 +1269,7 @@ hmac_failed_etm_enabled:
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
@@ -1852,6 +1855,7 @@ hmac_failed_etm_disabled:
  * For DTLS, it is up to the caller to set ssl->next_record_offset when
  * they're done reading a record.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_fetch_input(mbedtls_ssl_context *ssl, size_t nb_want)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -2055,6 +2059,7 @@ int mbedtls_ssl_fetch_input(mbedtls_ssl_context *ssl, size_t nb_want)
 /*
  * Flush any data not yet written
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_flush_output(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -2218,6 +2223,7 @@ static int ssl_swap_epochs(mbedtls_ssl_context *ssl)
 /*
  * Retransmit the current flight of messages.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_resend(mbedtls_ssl_context *ssl)
 {
     int ret = 0;
@@ -2238,6 +2244,7 @@ int mbedtls_ssl_resend(mbedtls_ssl_context *ssl)
  * WANT_WRITE, causing us to exit this function and come back later.
  * This function must be called until state is no longer SENDING.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_flight_transmit(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -2442,6 +2449,7 @@ void mbedtls_ssl_send_flight_completed(mbedtls_ssl_context *ssl)
 /*
  * Handshake layer functions
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_start_handshake_msg(mbedtls_ssl_context *ssl, unsigned char hs_type,
                                     unsigned char **buf, size_t *buf_len)
 {
@@ -2483,6 +2491,7 @@ int mbedtls_ssl_start_handshake_msg(mbedtls_ssl_context *ssl, unsigned char hs_t
  *      (including handshake headers but excluding record headers)
  *   - ssl->out_msg: the record contents (handshake headers + content)
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_handshake_msg_ext(mbedtls_ssl_context *ssl,
                                         int update_checksum,
                                         int force_flush)
@@ -2617,6 +2626,7 @@ int mbedtls_ssl_write_handshake_msg_ext(mbedtls_ssl_context *ssl,
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_finish_handshake_msg(mbedtls_ssl_context *ssl,
                                      size_t buf_len, size_t msg_len)
 {
@@ -2645,6 +2655,7 @@ cleanup:
  *  - ssl->out_msglen: length of the record content (excl headers)
  *  - ssl->out_msg: record content
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_record(mbedtls_ssl_context *ssl, int force_flush)
 {
     int ret, done = 0;
@@ -2928,6 +2939,7 @@ static uint32_t ssl_get_hs_total_len(mbedtls_ssl_context const *ssl)
     return MBEDTLS_GET_UINT24_BE(ssl->in_msg, 1);
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_prepare_handshake_record(mbedtls_ssl_context *ssl)
 {
     if (ssl->in_hsfraglen == 0) {
@@ -3169,6 +3181,7 @@ int mbedtls_ssl_prepare_handshake_record(mbedtls_ssl_context *ssl)
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_update_handshake_status(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -3245,6 +3258,7 @@ static int mbedtls_ssl_dtls_record_replay_check(mbedtls_ssl_context *ssl, uint8_
 /*
  * Return 0 if sequence number is acceptable, -1 otherwise
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_dtls_replay_check(mbedtls_ssl_context const *ssl)
 {
     uint64_t rec_seqnum = ssl_load_six_bytes(ssl->in_ctr + 2);
@@ -4032,6 +4046,7 @@ static int ssl_get_next_record(mbedtls_ssl_context *ssl);
 MBEDTLS_CHECK_RETURN_CRITICAL
 static int ssl_record_is_in_progress(mbedtls_ssl_context *ssl);
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_read_record(mbedtls_ssl_context *ssl,
                             unsigned update_hs_digest)
 {
@@ -4906,6 +4921,7 @@ static int ssl_get_next_record(mbedtls_ssl_context *ssl)
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_handle_message_type(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -5034,6 +5050,7 @@ int mbedtls_ssl_handle_message_type(mbedtls_ssl_context *ssl)
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_send_fatal_handshake_failure(mbedtls_ssl_context *ssl)
 {
     return mbedtls_ssl_send_alert_message(ssl,
@@ -5080,6 +5097,7 @@ int mbedtls_ssl_get_fatal_alert(const mbedtls_ssl_context *ssl)
     return ssl->in_fatal_alert_type;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_write_change_cipher_spec(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -5102,6 +5120,7 @@ int mbedtls_ssl_write_change_cipher_spec(mbedtls_ssl_context *ssl)
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_parse_change_cipher_spec(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -6233,6 +6252,7 @@ uint16_t mbedtls_ssl_read_version(const unsigned char version[2],
  * !0,  if mbedtls_ssl_send_alert_message() returned in error, the error code it
  *      returned, ssl->alert_reason otherwise.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_handle_pending_alert(mbedtls_ssl_context *ssl)
 {
     int ret;

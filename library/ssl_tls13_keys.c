@@ -135,6 +135,7 @@ static void ssl_tls13_hkdf_encode_label(
     *dst_len = total_hkdf_lbl_len;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_hkdf_expand_label(
     psa_algorithm_t hash_alg,
     const unsigned char *secret, size_t secret_len,
@@ -259,6 +260,7 @@ static int ssl_tls13_make_traffic_key(
  * by the function caller. Note that we generate server and client side
  * keys in a single function call.
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_make_traffic_keys(
     psa_algorithm_t hash_alg,
     const unsigned char *client_secret,
@@ -290,6 +292,7 @@ int mbedtls_ssl_tls13_make_traffic_keys(
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_derive_secret(
     psa_algorithm_t hash_alg,
     const unsigned char *secret, size_t secret_len,
@@ -329,6 +332,7 @@ int mbedtls_ssl_tls13_derive_secret(
 
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_evolve_secret(
     psa_algorithm_t hash_alg,
     const unsigned char *secret_old,
@@ -418,6 +422,7 @@ cleanup:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_derive_early_secrets(
     psa_algorithm_t hash_alg,
     unsigned char const *early_secret,
@@ -476,6 +481,7 @@ int mbedtls_ssl_tls13_derive_early_secrets(
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_derive_handshake_secrets(
     psa_algorithm_t hash_alg,
     unsigned char const *handshake_secret,
@@ -542,6 +548,7 @@ int mbedtls_ssl_tls13_derive_handshake_secrets(
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_derive_application_secrets(
     psa_algorithm_t hash_alg,
     unsigned char const *application_secret,
@@ -618,6 +625,7 @@ int mbedtls_ssl_tls13_derive_application_secrets(
  *
  * This is not integrated with mbedtls_ssl_tls13_derive_application_secrets()
  * because it uses the transcript hash up to and including ClientFinished. */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_derive_resumption_master_secret(
     psa_algorithm_t hash_alg,
     unsigned char const *application_secret,
@@ -767,6 +775,7 @@ exit:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_calculate_verify_data(mbedtls_ssl_context *ssl,
                                             unsigned char *dst,
                                             size_t dst_len,
@@ -829,6 +838,7 @@ exit:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_create_psk_binder(mbedtls_ssl_context *ssl,
                                         const psa_algorithm_t hash_alg,
                                         unsigned char const *psk, size_t psk_len,
@@ -919,6 +929,7 @@ exit:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_populate_transform(
     mbedtls_ssl_transform *transform,
     int endpoint, int ciphersuite,
@@ -1185,6 +1196,7 @@ cleanup:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_early_transform(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -1325,6 +1337,7 @@ static int ssl_tls13_compute_early_secret(mbedtls_ssl_context *ssl,
 }
 
 #if defined(MBEDTLS_SSL_EARLY_DATA)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_early_secret_for_early_data(
     mbedtls_ssl_context *ssl)
 {
@@ -1332,6 +1345,7 @@ int mbedtls_ssl_tls13_compute_early_secret_for_early_data(
 }
 #endif /* MBEDTLS_SSL_EARLY_DATA */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_early_secret(mbedtls_ssl_context *ssl)
 {
     return ssl_tls13_compute_early_secret(
@@ -1717,6 +1731,7 @@ cleanup:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_handshake_transform(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -1784,6 +1799,7 @@ cleanup:
     return ret;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_resumption_master_secret(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -1827,6 +1843,7 @@ int mbedtls_ssl_tls13_compute_resumption_master_secret(mbedtls_ssl_context *ssl)
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_application_transform(mbedtls_ssl_context *ssl)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
@@ -1884,6 +1901,7 @@ cleanup:
 }
 
 #if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED)
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_export_handshake_psk(mbedtls_ssl_context *ssl,
                                            unsigned char **psk,
                                            size_t *psk_len)

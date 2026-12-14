@@ -897,6 +897,7 @@ static int ssl_tls13_write_binder(mbedtls_ssl_context *ssl,
  * } PreSharedKeyExtension;
  *
  */
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_write_identities_of_pre_shared_key_ext(
     mbedtls_ssl_context *ssl, unsigned char *buf, unsigned char *end,
     size_t *out_len, size_t *binders_len)
@@ -1001,6 +1002,7 @@ int mbedtls_ssl_tls13_write_identities_of_pre_shared_key_ext(
     return 0;
 }
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_write_binders_of_pre_shared_key_ext(
     mbedtls_ssl_context *ssl, unsigned char *buf, unsigned char *end)
 {
@@ -1136,6 +1138,7 @@ static int ssl_tls13_parse_server_pre_shared_key_ext(mbedtls_ssl_context *ssl,
 }
 #endif /* MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_write_client_hello_exts(mbedtls_ssl_context *ssl,
                                               unsigned char *buf,
                                               unsigned char *end,
@@ -3091,6 +3094,7 @@ cleanup:
 }
 #endif /* MBEDTLS_SSL_SESSION_TICKETS */
 
+MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_handshake_client_step(mbedtls_ssl_context *ssl)
 {
     int ret = 0;

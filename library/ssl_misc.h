@@ -2952,8 +2952,9 @@ int mbedtls_ssl_tls13_finalize_client_hello(mbedtls_ssl_context *ssl);
  * max_data_len bytes from \p data.
  *
  * \param key               The HMAC key.
- * \param mac_alg           The hash algorithm.
- *                          Must be one of SHA-384, SHA-256, SHA-1 or MD-5.
+ *                          It must be exportable.
+ * \param mac_alg           The algorithm to use for the MAC.
+ *                          It must be an HMAC algorithm.
  * \param add_data          The first part of the message whose HMAC is being
  *                          calculated. This must point to a readable buffer
  *                          of \p add_data_len bytes.

@@ -899,3 +899,103 @@ ssl_decrypt_non_etm_cbc:MBEDTLS_CIPHER_CAMELLIA_128_CBC:MBEDTLS_MD_SHA384:0:15
 Decrypt CBC !EtM, CAMELLIA SHA384 !trunc, padlen=255
 depends_on:PSA_WANT_KEY_TYPE_CAMELLIA:PSA_WANT_ALG_CBC_NO_PADDING:PSA_WANT_ALG_SHA_384
 ssl_decrypt_non_etm_cbc:MBEDTLS_CIPHER_CAMELLIA_128_CBC:MBEDTLS_MD_SHA384:0:255
+
+Decrypt CBC EtM, AES-128, empty, minimal padding
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:-1
+
+Decrypt CBC EtM, AES-128, empty, maximal padding
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:-2
+
+Decrypt CBC EtM, AES-128, padlen=0
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:0
+
+Decrypt CBC EtM, AES-128, padlen=1
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:1
+
+Decrypt CBC EtM, AES-128, padlen=14
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:14
+
+Decrypt CBC EtM, AES-128, padlen=15
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:15
+
+Decrypt CBC EtM, AES-128, padlen=16
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:16
+
+Decrypt CBC EtM, AES-128, padlen=31
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:31
+
+Decrypt CBC EtM, AES-128, padlen=239
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:239
+
+Decrypt CBC EtM, AES-128, padlen=240
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:240
+
+Decrypt CBC EtM, AES-128, padlen=254
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:254
+
+Decrypt CBC EtM, AES-128, padlen=255
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_128_CBC:255
+
+Decrypt CBC EtM, AES-256, padlen=15
+depends_on:PSA_WANT_KEY_TYPE_AES:!MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_AES_256_CBC:15
+
+Decrypt CBC EtM, ARIA-128, padlen=15
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_ARIA_128_CBC:15
+
+Decrypt CBC EtM, CAMELLIA-128, padlen=15
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_CAMELLIA_128_CBC:15
+
++Decrypt CBC EtM, AES-128, invalid ciphertext length 0
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:0
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 1
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:1
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 15
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:15
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 16
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:16
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 17
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:17
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 31
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:31
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 33
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:33
+
+Decrypt CBC EtM, AES-256, invalid ciphertext length 33
+depends_on:PSA_WANT_KEY_TYPE_AES:!MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_256_CBC:33
+
+Decrypt CBC EtM, ARIA-128, invalid ciphertext length 33
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_ARIA_128_CBC:33
+
+Decrypt CBC EtM, CAMELLIA-128, invalid ciphertext length 33
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_CAMELLIA_128_CBC:33

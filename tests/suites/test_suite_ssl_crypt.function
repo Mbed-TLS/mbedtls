@@ -983,6 +983,195 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:PSA_WANT_ALG_CBC_NO_PADDING:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_ENCRYPT_THEN_MAC:PSA_WANT_ALG_SHA_256 */
+void ssl_decrypt_etm_cbc_invalid_padding(int cipher_type,
+                                         int length_selector)
+{
+    /*
+     * Test record decryption for CBC with EtM, with a valid MAC and a
+     * valid CBC ciphertext length, but invalid padding.
+     *
+     * The length_selector argument is interpreted as follows:
+     * - if it's -1, the plaintext length is 0 and minimal padding is applied
+     * - if it's -2, the plaintext length is 0 and maximal padding is applied
+     * - otherwise it must be in [0, 255] and is padding_length from RFC 5246:
+     *   it's the length of the rest of the padding, that is, excluding the
+     *   byte that encodes the length. The minimal non-zero plaintext length
+     *   that gives this padding_length is automatically selected.
+     */
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_transform t_enc, t_dec;
+    mbedtls_record rec, rec_saved;
+    unsigned char *buf = NULL, *saved_buf = NULL;
+
+    mbedtls_ssl_init(&ssl);
+    mbedtls_ssl_transform_init(&t_enc);
+    mbedtls_ssl_transform_init(&t_dec);
+    MD_OR_USE_PSA_INIT();
+
+    TEST_ASSERT(length_selector >= -2 && length_selector <= 255);
+    TEST_EQUAL(mbedtls_test_ssl_build_transforms(&t_dec, &t_enc,
+                                                 cipher_type,
+                                                 MBEDTLS_MD_SHA256,
+                                                 1, 0,
+                                                 MBEDTLS_SSL_VERSION_TLS1_2,
+                                                 0, 0), 0);
+
+    size_t const block_size = t_enc.ivlen;
+    size_t padlen, plaintext_len;
+    if (length_selector < 0) {
+        plaintext_len = 0;
+        padlen = length_selector == -1 ? block_size - 1 : 255;
+    } else {
+        padlen = (size_t) length_selector;
+        plaintext_len = (block_size - (padlen + 1) % block_size) % block_size;
+    }
+    size_t const buflen = block_size + plaintext_len + padlen + 1
+                          + t_enc.maclen;
+    TEST_CALLOC(buf, buflen);
+    TEST_CALLOC(saved_buf, buflen);
+
+    memset(&rec, 0, sizeof(rec));
+    rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_STREAM,
+                              MBEDTLS_SSL_VERSION_TLS1_2);
+    rec.buf = buf;
+    rec.buf_len = buflen;
+    rec.data_offset = block_size;
+    memset(buf, 0x55, block_size); /* Explicit IV. */
+    rec.data_len = plaintext_len + padlen + 1;
+    memset(buf + rec.data_offset, 42, plaintext_len);
+    memset(buf + rec.data_offset + plaintext_len, (unsigned char) padlen,
+           padlen + 1);
+    rec_saved = rec;
+    memcpy(saved_buf, buf, buflen);
+
+    /* Check the valid record first. */
+    size_t olen;
+    TEST_EQUAL(mbedtls_test_psa_cipher_encrypt_helper(
+                   &t_enc, buf, block_size,
+                   buf + rec.data_offset, rec.data_len,
+                   buf + rec.data_offset, &olen), 0);
+    TEST_EQUAL(olen, rec.data_len);
+    rec.data_len += rec.data_offset;
+    rec.data_offset = 0;
+    TEST_EQUAL(mbedtls_test_ssl_prepare_record_mac(&rec, &t_enc), 0);
+
+    mbedtls_record rec_before_decrypt = rec;
+    TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec), 0);
+    TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
+    TEST_EQUAL(rec.type, rec_saved.type);
+    TEST_EQUAL(rec.data_offset, block_size);
+    TEST_EQUAL(rec.data_len, plaintext_len);
+    TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                        saved_buf + rec_saved.data_offset, plaintext_len);
+
+    /* Corrupt each padding byte, then encrypt and MAC the altered record. */
+    size_t const padding_start = block_size + plaintext_len;
+    for (size_t i = 0; i < padlen; i++) {
+        mbedtls_test_set_step(1000 + i);
+        rec = rec_saved;
+        memcpy(buf, saved_buf, buflen);
+        buf[padding_start + i] ^= 1;
+
+        TEST_EQUAL(mbedtls_test_psa_cipher_encrypt_helper(
+                       &t_enc, buf, block_size,
+                       buf + rec.data_offset, rec.data_len,
+                       buf + rec.data_offset, &olen), 0);
+        TEST_EQUAL(olen, rec.data_len);
+        rec.data_len += rec.data_offset;
+        rec.data_offset = 0;
+        TEST_EQUAL(mbedtls_test_ssl_prepare_record_mac(&rec, &t_enc), 0);
+
+        rec_before_decrypt = rec;
+        TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
+                   MBEDTLS_ERR_SSL_INVALID_MAC);
+        TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
+    }
+
+    /* Truncate the encryption payload at the beginning, so that the
+     * advertised padding length is larger than the available buffer space. */
+    for (size_t n = block_size; n < rec_saved.data_len; n += block_size) {
+        mbedtls_test_set_step(2000 + n);
+        rec = rec_saved;
+        rec.data_len = n;
+        memset(buf, (unsigned char) padlen, n);
+
+        TEST_EQUAL(mbedtls_test_psa_cipher_encrypt_helper(
+                       &t_enc, buf, block_size,
+                       buf + rec.data_offset, rec.data_len,
+                       buf + rec.data_offset, &olen), 0);
+        TEST_EQUAL(olen, rec.data_len);
+        rec.data_len += rec.data_offset;
+        rec.data_offset = 0;
+        TEST_EQUAL(mbedtls_test_ssl_prepare_record_mac(&rec, &t_enc), 0);
+
+        rec_before_decrypt = rec;
+        TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
+                   MBEDTLS_ERR_SSL_INVALID_MAC);
+        TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
+    }
+
+exit:
+    mbedtls_ssl_free(&ssl);
+    mbedtls_ssl_transform_free(&t_enc);
+    mbedtls_ssl_transform_free(&t_dec);
+    mbedtls_free(buf);
+    mbedtls_free(saved_buf);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:PSA_WANT_ALG_CBC_NO_PADDING:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_ENCRYPT_THEN_MAC:PSA_WANT_ALG_SHA_256 */
+void ssl_decrypt_etm_cbc_invalid_length(int cipher_type,
+                                        int ciphertext_length)
+{
+    /* Test record decryption for CBC with EtM, with a valid MAC but an
+     * invalid ciphertext length.
+     * ciphertext_length includes any explicit IV, but excludes the MAC.
+     */
+    mbedtls_ssl_transform t_enc, t_dec;
+    mbedtls_record rec;
+    unsigned char *buf = NULL;
+
+    mbedtls_ssl_transform_init(&t_enc);
+    mbedtls_ssl_transform_init(&t_dec);
+    MD_OR_USE_PSA_INIT();
+
+    TEST_EQUAL(mbedtls_test_ssl_build_transforms(&t_dec, &t_enc,
+                                                 cipher_type,
+                                                 MBEDTLS_MD_SHA256,
+                                                 1, 0,
+                                                 MBEDTLS_SSL_VERSION_TLS1_2,
+                                                 0, 0), 0);
+    TEST_ASSERT(ciphertext_length >= 0);
+    TEST_ASSERT((size_t) ciphertext_length < 2 * t_enc.ivlen ||
+                (size_t) ciphertext_length % t_enc.ivlen != 0);
+
+    memset(&rec, 0, sizeof(rec));
+    rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_STREAM,
+                              MBEDTLS_SSL_VERSION_TLS1_2);
+    rec.buf_len = (size_t) ciphertext_length + t_enc.maclen;
+    TEST_CALLOC(buf, rec.buf_len);
+    rec.buf = buf;
+    rec.data_len = (size_t) ciphertext_length;
+    memset(buf, 0x55, rec.data_len);
+    TEST_EQUAL(mbedtls_test_ssl_prepare_record_mac(&rec, &t_enc), 0);
+
+    mbedtls_record rec_before_decrypt = rec;
+    TEST_EQUAL(mbedtls_ssl_decrypt_buf(NULL, &t_dec, &rec),
+               MBEDTLS_ERR_SSL_INVALID_MAC);
+    TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
+
+exit:
+    mbedtls_ssl_transform_free(&t_enc);
+    mbedtls_ssl_transform_free(&t_dec);
+    mbedtls_free(buf);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2 */
 void ssl_decrypt_explicit_nonce(int cipher_type, int tag_mode)
 {

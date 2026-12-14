@@ -400,7 +400,10 @@ static void simulate_badmac_seen_on(mbedtls_test_ssl_endpoint *client,
     defined(MBEDTLS_SSL_SRV_C) && \
     defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED) && \
     defined(MBEDTLS_TEST_AT_LEAST_ONE_TLS1_3_CIPHERSUITE) && \
-    defined(PSA_WANT_ECC_SECP_R1_384)
+    defined(PSA_WANT_ALG_SHA_256) && \
+    defined(PSA_WANT_ECC_SECP_R1_256) && \
+    defined(PSA_WANT_ECC_SECP_R1_384) && \
+    defined(PSA_WANT_ALG_ECDSA_ANY)
 /* Prepend a copy of the indexed extension, preserving the rest of the record.
  * Count all entries so the caller can repeat with a fresh handshake for each.
  * An empty extension block is a successful no-op. */
@@ -459,7 +462,9 @@ exit:
         * MBEDTLS_SSL_SRV_C &&
         * MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED &&
         * MBEDTLS_TEST_AT_LEAST_ONE_TLS1_3_CIPHERSUITE &&
-        * PSA_WANT_ECC_SECP_R1_384 */
+        * PSA_WANT_ALG_SHA_256 &&
+        * PSA_WANT_ECC_SECP_R1_256 && PSA_WANT_ECC_SECP_R1_384 &&
+        * PSA_WANT_ALG_ECDSA_ANY */
 
 typedef enum {
     RECOMBINE_NOMINAL,          /* param: ignored */
@@ -5619,7 +5624,8 @@ exit:
 /* END_CASE */
 
 
-/* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_SRV_C:MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED:MBEDTLS_TEST_AT_LEAST_ONE_TLS1_3_CIPHERSUITE:PSA_WANT_ECC_SECP_R1_384 */
+/* The endpoint fixtures require P-256/P-384 ECDSA certificates and SHA-256. */
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_SRV_C:MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED:MBEDTLS_TEST_AT_LEAST_ONE_TLS1_3_CIPHERSUITE:PSA_WANT_ALG_SHA_256:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384:PSA_WANT_ALG_ECDSA_ANY */
 void tls13_rejects_extension_duplicate(int endpoint, int hs_type)
 {
     mbedtls_test_ssl_endpoint client_ep, server_ep;

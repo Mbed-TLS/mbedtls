@@ -1543,9 +1543,9 @@ static int mbedtls_ssl_decrypt_cbc_op(
 
 /* Parse the TLS CBC padding from the record, in constant time.
  *
- * Note that when this function returns MBEDTLS_ERR_SSL_INVALID_MAC,
- * `rec->data_len` is sensitive: revealing it may help a padding oracle
- * attack.
+ * Only return a true/false result. If the input was bad
+ * (wrong padding or wrong MAC), revealing why or where could
+ * allow a padding oracle attack.
  */
 static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     mbedtls_ssl_context const *ssl,
@@ -1557,6 +1557,17 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
 #endif
 
     const unsigned char *const data = rec->buf + rec->data_offset;
+
+    /* Extract the additional data to authenticate.
+     * Note that we haven't stripped the padding yet, so the
+     * length of the inner plaintext is wrong. These are the last
+     * two bytes. We'll update them later.
+     */
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len;
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
 
     /* Check that there is room for the MAC plus the padding length byte. */
     if (rec->data_len < transform->maclen + 1) {
@@ -1633,19 +1644,9 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
      * Whether it changed or not, we still have
      * data_len >= maclen + padlen + 1. */
 
-    /* Update rec->data_len to the length of the payload now
-     * for the sake of ssl_extract_add_data_from_record().
-     * Note that for CBC, the value is sensitive until we have determined
-     * that the MAC is correct, and must not leak if the padding or MAC
-     * is incorrect. */
-    rec->data_len -= padlen;
-    rec->data_len -= transform->maclen;
-
-    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
-    size_t add_data_len;
-    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                     transform->tls_version,
-                                     transform->taglen);
+    size_t payload_len = rec->data_len - padlen - transform->maclen;
+    /* Fix the payload length in the additional authenticated data */
+    MBEDTLS_PUT_UINT16_BE(payload_len, add_data, add_data_len - 2);
 
     /* No early return allowed beyond this point, since we
      * must wipe mac_expect and mac_peer. */
@@ -1654,21 +1655,16 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
 
     /*
      * The next two sizes are the minimum and maximum values of
-     * data_len over all padlen values.
-     *
-     * They're independent of padlen, since we previously did
-     * data_len -= padlen.
-     *
-     * Note that max_len + maclen is never more than the buffer
-     * length, as we previously did data_len -= maclen too.
+     * payload_length over all padlen values.
      */
-    const size_t max_len = rec->data_len + padlen;
+    const size_t max_len = rec->data_len - transform->maclen;
     const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
 
     int ret = mbedtls_ct_hmac(transform->psa_mac_dec,
                               transform->psa_mac_alg,
                               add_data, add_data_len,
-                              data, rec->data_len, min_len, max_len,
+                              data, payload_len,
+                              min_len, max_len,
                               mac_expect);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
@@ -1676,7 +1672,7 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     }
 
     mbedtls_ct_memcpy_offset(mac_peer, data,
-                             rec->data_len,
+                             payload_len,
                              min_len, max_len,
                              transform->maclen);
 
@@ -1696,7 +1692,9 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     /* Finally check the correct flag. We only leak this single
      * boolean result. If something was wrong, we don't leak what
      * or where. */
-    if (correct == MBEDTLS_CT_FALSE) {
+    if (correct == MBEDTLS_CT_TRUE) {
+        rec->data_len = payload_len;
+    } else {
         ret = MBEDTLS_ERR_SSL_INVALID_MAC;
     }
 

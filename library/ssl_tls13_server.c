@@ -337,7 +337,8 @@ exit:
 
 /* On return with SSL_TLS1_3_PSK_IDENTITY_MATCH, the PSK corresponding to the
  * identity has been installed in the handshake through
- * mbedtls_ssl_set_hs_psk(), either directly or by the configured PSK callback.
+ * mbedtls_ssl_tls13_set_hs_psk(), either directly or by the configured PSK
+ * callback.
  */
 MBEDTLS_CHECK_RETURN_CRITICAL
 static int ssl_tls13_offered_psks_check_identity_match(
@@ -361,11 +362,11 @@ static int ssl_tls13_offered_psks_check_identity_match(
         ssl, identity, identity_len, obfuscated_ticket_age, session);
     if (ret == SSL_TLS1_3_PSK_IDENTITY_MATCH) {
         *psk_type = MBEDTLS_SSL_TLS1_3_PSK_RESUMPTION;
-        ret = mbedtls_ssl_set_hs_psk(ssl,
-                                     session->secret,
-                                     session->resumption_key_len);
+        ret = mbedtls_ssl_tls13_set_hs_psk(ssl,
+                                           session->secret,
+                                           session->resumption_key_len,
+                                           MBEDTLS_SVC_KEY_ID_INIT);
         if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_set_hs_psk", ret);
             return ret;
         }
 
@@ -395,9 +396,10 @@ static int ssl_tls13_offered_psks_check_identity_match(
         identity_len == ssl->conf->psk_identity_len &&
         mbedtls_ct_memcmp(ssl->conf->psk_identity,
                           identity, identity_len) == 0) {
-        ret = mbedtls_ssl_set_hs_psk(ssl, ssl->conf->psk, ssl->conf->psk_len);
+        ret = mbedtls_ssl_tls13_set_hs_psk(ssl, ssl->conf->psk,
+                                           ssl->conf->psk_len,
+                                           ssl->conf->psk_opaque);
         if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_set_hs_psk", ret);
             return ret;
         }
         return SSL_TLS1_3_PSK_IDENTITY_MATCH;
@@ -416,9 +418,10 @@ static int ssl_tls13_offered_psks_check_binder_match(
 
     unsigned char transcript[PSA_HASH_MAX_SIZE];
     size_t transcript_len;
-    unsigned char *psk;
-    size_t psk_len;
+    unsigned char *psk = NULL;
+    size_t psk_len = 0;
     unsigned char server_computed_binder[PSA_HASH_MAX_SIZE];
+    mbedtls_svc_key_id_t psk_key = MBEDTLS_SVC_KEY_ID_INIT;
 
     if (binder_len != PSA_HASH_LENGTH(psk_hash_alg)) {
         return MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE;
@@ -432,13 +435,27 @@ static int ssl_tls13_offered_psks_check_binder_match(
         return ret;
     }
 
-    ret = mbedtls_ssl_tls13_export_handshake_psk(ssl, &psk, &psk_len);
-    if (ret != 0) {
-        return ret;
+    if (psk_type == MBEDTLS_SSL_TLS1_3_PSK_EXTERNAL) {
+        ret = mbedtls_ssl_tls13_prepare_psk(ssl->handshake->psk_opaque, 1,
+                                            &psk, &psk_len, &psk_key);
+        if (ret != 0) {
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_prepare_psk", ret);
+            return ret;
+        }
+    } else {
+        ret = mbedtls_ssl_tls13_export_handshake_psk(ssl, &psk, &psk_len);
+        if (ret != 0) {
+            return ret;
+        }
     }
 
+    /* The binder is computed over the key selected by the identity
+     * match (or the f_psk callback), which lives in the handshake.
+     * Exactly one of the raw and opaque forms is passed to
+     * mbedtls_ssl_tls13_create_psk_binder(). */
     ret = mbedtls_ssl_tls13_create_psk_binder(ssl, psk_hash_alg,
-                                              psk, psk_len, psk_type,
+                                              psk, psk_len,
+                                              psk_key, psk_type,
                                               transcript,
                                               server_computed_binder);
     mbedtls_free((void *) psk);

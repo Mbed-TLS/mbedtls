@@ -333,6 +333,7 @@ int mbedtls_ssl_tls13_evolve_secret(
     psa_algorithm_t hash_alg,
     const unsigned char *secret_old,
     const unsigned char *input, size_t input_len,
+    mbedtls_svc_key_id_t input_key,
     unsigned char *secret_new)
 {
     int ret = MBEDTLS_ERR_SSL_INTERNAL_ERROR;
@@ -342,7 +343,7 @@ int mbedtls_ssl_tls13_evolve_secret(
     unsigned char tmp_secret[PSA_MAC_MAX_SIZE] = { 0 };
     const unsigned char all_zeroes_input[MBEDTLS_TLS1_3_MD_MAX_SIZE] = { 0 };
     const unsigned char *l_input = NULL;
-    size_t l_input_len;
+    size_t l_input_len = 0;
 
     psa_key_derivation_operation_t operation =
         PSA_KEY_DERIVATION_OPERATION_INIT;
@@ -370,12 +371,14 @@ int mbedtls_ssl_tls13_evolve_secret(
 
     ret = 0;
 
-    if (input != NULL && input_len != 0) {
-        l_input = input;
-        l_input_len = input_len;
-    } else {
-        l_input = all_zeroes_input;
-        l_input_len = hlen;
+    if (mbedtls_svc_key_id_is_null(input_key)) {
+        if (input != NULL && input_len != 0) {
+            l_input = input;
+            l_input_len = input_len;
+        } else {
+            l_input = all_zeroes_input;
+            l_input_len = hlen;
+        }
     }
 
     status = psa_key_derivation_setup(&operation,
@@ -394,9 +397,18 @@ int mbedtls_ssl_tls13_evolve_secret(
         goto cleanup;
     }
 
-    status = psa_key_derivation_input_bytes(&operation,
-                                            PSA_KEY_DERIVATION_INPUT_SECRET,
-                                            l_input, l_input_len);
+    if (!mbedtls_svc_key_id_is_null(input_key)) {
+        status = psa_key_derivation_input_key(
+            &operation,
+            PSA_KEY_DERIVATION_INPUT_SECRET,
+            input_key);
+    } else {
+        status = psa_key_derivation_input_bytes(
+            &operation,
+            PSA_KEY_DERIVATION_INPUT_SECRET,
+            l_input,
+            l_input_len);
+    }
 
     if (status != PSA_SUCCESS) {
         goto cleanup;
@@ -680,6 +692,7 @@ static int ssl_tls13_key_schedule_stage_application(mbedtls_ssl_context *ssl)
         hash_alg,
         handshake->tls13_master_secrets.handshake,
         NULL, 0,
+        MBEDTLS_SVC_KEY_ID_INIT,
         handshake->tls13_master_secrets.app);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_evolve_secret", ret);
@@ -832,6 +845,7 @@ exit:
 int mbedtls_ssl_tls13_create_psk_binder(mbedtls_ssl_context *ssl,
                                         const psa_algorithm_t hash_alg,
                                         unsigned char const *psk, size_t psk_len,
+                                        mbedtls_svc_key_id_t psk_key,
                                         int psk_type,
                                         unsigned char const *transcript,
                                         unsigned char *result)
@@ -853,6 +867,15 @@ int mbedtls_ssl_tls13_create_psk_binder(mbedtls_ssl_context *ssl,
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
+    /* The PSK must be passed in exactly one form: either as raw bytes,
+     * or as an opaque key consumed directly via
+     * psa_key_derivation_input_key(), which is the only option for
+     * non-exportable keys. The caller knows which form is in use. */
+    if ((psk == NULL) ==
+        mbedtls_svc_key_id_is_null(psk_key)) {
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
     /*
      *            0
      *            |
@@ -864,10 +887,12 @@ int mbedtls_ssl_tls13_create_psk_binder(mbedtls_ssl_context *ssl,
      *            v
      */
 
-    ret = mbedtls_ssl_tls13_evolve_secret(hash_alg,
-                                          NULL,           /* Old secret */
-                                          psk, psk_len,   /* Input      */
-                                          early_secret);
+    ret = mbedtls_ssl_tls13_evolve_secret(
+        hash_alg,
+        NULL,           /* Old secret */
+        psk, psk_len,   /* Raw input, if used */
+        psk_key,        /* PSA key input, if used */
+        early_secret);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_evolve_secret", ret);
         goto exit;
@@ -1271,8 +1296,10 @@ static int ssl_tls13_compute_early_secret(mbedtls_ssl_context *ssl,
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     psa_algorithm_t hash_alg;
     mbedtls_ssl_handshake_params *handshake = ssl->handshake;
+#if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED)
     unsigned char *psk = NULL;
     size_t psk_len = 0;
+#endif
 
     (void) with_psk;
 
@@ -1289,22 +1316,39 @@ static int ssl_tls13_compute_early_secret(mbedtls_ssl_context *ssl,
     hash_alg = mbedtls_md_psa_alg_from_type((mbedtls_md_type_t) handshake->ciphersuite_info->mac);
 #if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED)
     if (with_psk) {
-        ret = mbedtls_ssl_tls13_export_handshake_psk(ssl, &psk, &psk_len);
+        /*
+         * In TLS 1.3 the handshake PSK is always stored as a PSA key.
+         * Exportable PSKs (in particular raw PSKs imported by
+         * mbedtls_ssl_set_hs_psk()) take the byte path, which works
+         * with whatever hash the negotiated ciphersuite requires.
+         * Non-exportable opaque PSKs are consumed directly by HKDF,
+         * without ever exporting them to raw bytes.
+         */
+        mbedtls_svc_key_id_t psk_key = MBEDTLS_SVC_KEY_ID_INIT;
+
+        ret = mbedtls_ssl_tls13_prepare_psk(handshake->psk_opaque, 1,
+                                            &psk, &psk_len, &psk_key);
         if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_export_handshake_psk",
-                                  ret);
+            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_prepare_psk", ret);
             return ret;
         }
-    }
-#endif
 
-    ret = mbedtls_ssl_tls13_evolve_secret(hash_alg, NULL, psk, psk_len,
-                                          handshake->tls13_master_secrets.early);
-#if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED)
-    mbedtls_free((void *) psk);
+        ret = mbedtls_ssl_tls13_evolve_secret(
+            hash_alg,
+            NULL,                    /* Old secret */
+            psk, psk_len,            /* Raw input, if used */
+            psk_key,                 /* PSA key input, if used */
+            handshake->tls13_master_secrets.early);
+        mbedtls_free((void *) psk);
+    } else
 #endif
+    {
+        ret = mbedtls_ssl_tls13_evolve_secret(
+            hash_alg, NULL, NULL, 0, MBEDTLS_SVC_KEY_ID_INIT,
+            handshake->tls13_master_secrets.early);
+    }
     if (ret != 0) {
-        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_evolve_secret", ret);
+        MBEDTLS_SSL_DEBUG_RET(1, "TLS 1.3: evolve early secret", ret);
         return ret;
     }
 
@@ -1558,6 +1602,7 @@ static int ssl_tls13_key_schedule_stage_handshake(mbedtls_ssl_context *ssl)
     ret = mbedtls_ssl_tls13_evolve_secret(
         hash_alg, handshake->tls13_master_secrets.early,
         shared_secret, shared_secret_len,
+        MBEDTLS_SVC_KEY_ID_INIT,
         handshake->tls13_master_secrets.handshake);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_evolve_secret", ret);
@@ -1884,6 +1929,78 @@ cleanup:
 }
 
 #if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED)
+int mbedtls_ssl_tls13_set_hs_psk(mbedtls_ssl_context *ssl,
+                                 const unsigned char *psk, size_t psk_len,
+                                 mbedtls_svc_key_id_t psk_key)
+{
+    int ret;
+
+    if (mbedtls_svc_key_id_is_null(psk_key)) {
+        ret = mbedtls_ssl_set_hs_psk(ssl, psk, psk_len);
+    } else {
+        ret = mbedtls_ssl_set_hs_psk_opaque(ssl, psk_key);
+    }
+    if (ret != 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "TLS 1.3: set handshake PSK", ret);
+    }
+    return ret;
+}
+
+int mbedtls_ssl_tls13_prepare_psk(mbedtls_svc_key_id_t key,
+                                  int allow_export,
+                                  unsigned char **psk,
+                                  size_t *psk_len,
+                                  mbedtls_svc_key_id_t *psk_key)
+{
+    psa_key_attributes_t key_attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    unsigned char *exported_psk = NULL;
+    size_t exported_psk_len = 0;
+    size_t buffer_size = 0;
+
+    *psk = NULL;
+    *psk_len = 0;
+    *psk_key = MBEDTLS_SVC_KEY_ID_INIT;
+
+    if (mbedtls_svc_key_id_is_null(key)) {
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
+    if (!allow_export) {
+        *psk_key = key;
+        return 0;
+    }
+
+    status = psa_get_key_attributes(key, &key_attributes);
+    if (status != PSA_SUCCESS) {
+        psa_reset_key_attributes(&key_attributes);
+        return PSA_TO_MBEDTLS_ERR(status);
+    }
+
+    if (!(psa_get_key_usage_flags(&key_attributes) & PSA_KEY_USAGE_EXPORT)) {
+        psa_reset_key_attributes(&key_attributes);
+        *psk_key = key;
+        return 0;
+    }
+
+    buffer_size = PSA_BITS_TO_BYTES(psa_get_key_bits(&key_attributes));
+    psa_reset_key_attributes(&key_attributes);
+    exported_psk = mbedtls_calloc(1, buffer_size);
+    if (exported_psk == NULL) {
+        return MBEDTLS_ERR_SSL_ALLOC_FAILED;
+    }
+
+    status = psa_export_key(key, exported_psk, buffer_size, &exported_psk_len);
+    if (status != PSA_SUCCESS) {
+        mbedtls_free(exported_psk);
+        return PSA_TO_MBEDTLS_ERR(status);
+    }
+
+    *psk = exported_psk;
+    *psk_len = exported_psk_len;
+    return 0;
+}
+
 int mbedtls_ssl_tls13_export_handshake_psk(mbedtls_ssl_context *ssl,
                                            unsigned char **psk,
                                            size_t *psk_len)

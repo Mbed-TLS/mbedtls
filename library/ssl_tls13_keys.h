@@ -432,10 +432,15 @@ int mbedtls_ssl_tls13_derive_resumption_master_secret(
  *                    If \c NULL, an all \c 0 array will be used instead.
  * \param input       The address of the buffer holding the additional
  *                    input for the key derivation (e.g., the PSK or the
- *                    ephemeral (EC)DH secret). If not \c NULL, this must be
- *                    a readable buffer whose size \p input_len Bytes.
- *                    If \c NULL, an all \c 0 array will be used instead.
+ *                    ephemeral (EC)DH secret), or \c NULL when \p input_key
+ *                    is used instead. If not \c NULL, this must be
+ *                    a readable buffer whose size is \p input_len Bytes.
+ *                    If \c NULL and \p input_key is #MBEDTLS_SVC_KEY_ID_INIT,
+ *                    an all \c 0 array will be used instead.
  * \param input_len   The length of \p input in Bytes.
+ * \param input_key   The identifier of the PSA key holding the additional
+ *                    input for the key derivation, or #MBEDTLS_SVC_KEY_ID_INIT
+ *                    when \p input is used instead.
  * \param secret_new  The address of the buffer holding the new secret
  *                    on function exit. This must be a writable buffer
  *                    whose size matches the output size of the hash
@@ -451,6 +456,7 @@ int mbedtls_ssl_tls13_evolve_secret(
     psa_algorithm_t hash_alg,
     const unsigned char *secret_old,
     const unsigned char *input, size_t input_len,
+    mbedtls_svc_key_id_t input_key,
     unsigned char *secret_new);
 
 /**
@@ -459,8 +465,16 @@ int mbedtls_ssl_tls13_evolve_secret(
  * \param ssl         The SSL context. This is used for debugging only and may
  *                    be \c NULL if MBEDTLS_DEBUG_C is disabled.
  * \param hash_alg    The hash algorithm associated to the PSK \p psk.
- * \param psk         The buffer holding the PSK for which to create a binder.
+ * \param psk         The buffer holding the PSK for which to create a binder,
+ *                    or \c NULL when \p psk_key is used instead. Exactly
+ *                    one of \p psk and \p psk_key must be set.
  * \param psk_len     The size of \p psk in bytes.
+ * \param psk_key     Key for the binder, used instead of \p psk when
+ *                    the latter is \c NULL. The caller passes the key
+ *                    matching \p psk_type (configured external PSK on the
+ *                    client, handshake PSK on the server), or
+ *                    #MBEDTLS_SVC_KEY_ID_INIT when \p psk is used instead.
+ *                    Exactly one of \p psk and \p psk_key must be set.
  * \param psk_type    This indicates whether the PSK \p psk is externally
  *                    provisioned (#MBEDTLS_SSL_TLS1_3_PSK_EXTERNAL) or a
  *                    resumption PSK (#MBEDTLS_SSL_TLS1_3_PSK_RESUMPTION).
@@ -480,6 +494,7 @@ MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_create_psk_binder(mbedtls_ssl_context *ssl,
                                         const psa_algorithm_t hash_alg,
                                         unsigned char const *psk, size_t psk_len,
+                                        mbedtls_svc_key_id_t psk_key,
                                         int psk_type,
                                         unsigned char const *transcript,
                                         unsigned char *result);
@@ -640,6 +655,51 @@ MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_tls13_compute_application_transform(mbedtls_ssl_context *ssl);
 
 #if defined(MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_SOME_PSK_ENABLED)
+/**
+ * \brief Install the handshake PSK from raw bytes or a PSA key.
+ *
+ * \param ssl       The SSL context to configure a PSK for.
+ * \param psk       The buffer holding the raw PSK, or \c NULL when
+ *                  \p psk_key is used instead.
+ * \param psk_len   The length of \p psk in bytes.
+ * \param psk_key   The identifier of the PSA key holding the PSK, or
+ *                  #MBEDTLS_SVC_KEY_ID_INIT when \p psk is used instead.
+ *
+ * \returns         \c 0 on success.
+ * \returns         A negative error code on failure.
+ */
+MBEDTLS_CHECK_RETURN_CRITICAL
+int mbedtls_ssl_tls13_set_hs_psk(mbedtls_ssl_context *ssl,
+                                 const unsigned char *psk, size_t psk_len,
+                                 mbedtls_svc_key_id_t psk_key);
+
+/**
+ * \brief Prepare a handshake PSK for key schedule consumption.
+ *
+ * Exportable keys are exported to raw bytes when \p allow_export is nonzero;
+ * other keys are returned as PSA key identifiers for direct derivation.
+ *
+ * \param[in]   key          The identifier of the PSA key holding the PSK.
+ * \param[in]   allow_export Whether the key may be exported to raw bytes.
+ * \param[out]  psk          On success, the exported PSK buffer allocated by
+ *                           this function, or \c NULL if the key is used
+ *                           directly. The caller must free the buffer with
+ *                           mbedtls_free().
+ * \param[out]  psk_len      The length of \p psk in bytes, or \c 0 if the key
+ *                           is used directly.
+ * \param[out]  psk_key      The identifier of the PSA key to use directly, or
+ *                           #MBEDTLS_SVC_KEY_ID_INIT if the key was exported.
+ *
+ * \returns     \c 0 on success.
+ * \returns     A negative error code on failure.
+ */
+MBEDTLS_CHECK_RETURN_CRITICAL
+int mbedtls_ssl_tls13_prepare_psk(mbedtls_svc_key_id_t key,
+                                  int allow_export,
+                                  unsigned char **psk,
+                                  size_t *psk_len,
+                                  mbedtls_svc_key_id_t *psk_key);
+
 /**
  * \brief Export TLS 1.3 PSK from handshake context
  *

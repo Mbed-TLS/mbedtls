@@ -2996,8 +2996,8 @@ void ssl_tls13_create_psk_binder(int hash_alg,
                    NULL,   /* SSL context for debugging only */
                    alg,
                    psk->x, psk->len,
-                   psk_type,
                    MBEDTLS_SVC_KEY_ID_INIT,
+                   psk_type,
                    transcript->x,
                    binder),  0);
 
@@ -3018,8 +3018,8 @@ void ssl_tls13_create_psk_binder(int hash_alg,
                    NULL,   /* SSL context for debugging only */
                    alg,
                    NULL, 0,
-                   psk_type,
                    psk_key,
+                   psk_type,
                    transcript->x,
                    binder),  0);
 
@@ -3225,6 +3225,7 @@ void ssl_tls13_key_evolution(int hash_alg,
                    (psa_algorithm_t) hash_alg,
                    secret->len ? secret->x : NULL,
                    input->len ? input->x : NULL, input->len,
+                   MBEDTLS_SVC_KEY_ID_INIT,
                    secret_new),  0);
 
     TEST_MEMORY_COMPARE(secret_new, (size_t) expected->len,

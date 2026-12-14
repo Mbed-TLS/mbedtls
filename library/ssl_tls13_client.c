@@ -833,23 +833,13 @@ static int ssl_tls13_write_binder(mbedtls_ssl_context *ssl,
                                   psa_algorithm_t hash_alg,
                                   const unsigned char *psk,
                                   size_t psk_len,
+                                  mbedtls_svc_key_id_t psk_key,
                                   size_t *out_len)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     unsigned char binder_len;
     unsigned char transcript[MBEDTLS_TLS1_3_MD_MAX_SIZE];
     size_t transcript_len = 0;
-#if defined(MBEDTLS_SSL_HANDSHAKE_WITH_PSK_ENABLED)
-    /* External identities are offered for the configured opaque PSK
-     * (see ssl_tls13_psk_get_identity()); resumption PSKs are supplied
-     * as raw bytes. Exactly one of the raw and opaque forms is passed
-     * to mbedtls_ssl_tls13_create_psk_binder(). */
-    mbedtls_svc_key_id_t psk_key =
-        (psk_type == MBEDTLS_SSL_TLS1_3_PSK_EXTERNAL) ?
-        ssl->conf->psk_opaque : MBEDTLS_SVC_KEY_ID_INIT;
-#else
-    mbedtls_svc_key_id_t psk_key = MBEDTLS_SVC_KEY_ID_INIT;
-#endif
 
     *out_len = 0;
 
@@ -872,8 +862,8 @@ static int ssl_tls13_write_binder(mbedtls_ssl_context *ssl,
     }
 
     ret = mbedtls_ssl_tls13_create_psk_binder(ssl, hash_alg,
-                                              psk, psk_len, psk_type,
-                                              psk_key,
+                                              psk, psk_len,
+                                              psk_key, psk_type,
                                               transcript, buf + 1);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_tls13_create_psk_binder", ret);
@@ -1022,6 +1012,7 @@ int mbedtls_ssl_tls13_write_binders_of_pre_shared_key_ext(
     const unsigned char *psk;
     size_t psk_len;
     size_t output_len;
+    mbedtls_svc_key_id_t psk_key = MBEDTLS_SVC_KEY_ID_INIT;
 
     /* Check if we have space to write binders_len.
      * - binders_len         (2 bytes)
@@ -1035,6 +1026,7 @@ int mbedtls_ssl_tls13_write_binders_of_pre_shared_key_ext(
         ret = ssl_tls13_write_binder(ssl, p, end,
                                      MBEDTLS_SSL_TLS1_3_PSK_RESUMPTION,
                                      hash_alg, psk, psk_len,
+                                     MBEDTLS_SVC_KEY_ID_INIT,
                                      &output_len);
         if (ret != 0) {
             return ret;
@@ -1044,10 +1036,16 @@ int mbedtls_ssl_tls13_write_binders_of_pre_shared_key_ext(
 #endif /* MBEDTLS_SSL_SESSION_TICKETS */
 
     if (ssl_tls13_psk_get_psk(ssl, &hash_alg, &psk, &psk_len) == 0) {
+        psk_key = ssl->conf->psk_opaque;
+        if (!mbedtls_svc_key_id_is_null(psk_key)) {
+            psk = NULL;
+            psk_len = 0;
+        }
 
         ret = ssl_tls13_write_binder(ssl, p, end,
                                      MBEDTLS_SSL_TLS1_3_PSK_EXTERNAL,
                                      hash_alg, psk, psk_len,
+                                     psk_key,
                                      &output_len);
         if (ret != 0) {
             return ret;
@@ -1098,7 +1096,7 @@ static int ssl_tls13_parse_server_pre_shared_key_ext(mbedtls_ssl_context *ssl,
     const unsigned char *psk;
     size_t psk_len;
     psa_algorithm_t hash_alg;
-    int psk_is_opaque = 0;
+    mbedtls_svc_key_id_t psk_key = MBEDTLS_SVC_KEY_ID_INIT;
 
     MBEDTLS_SSL_CHK_BUF_READ_PTR(buf, end, 2);
     selected_identity = MBEDTLS_GET_UINT16_BE(buf, 0);
@@ -1121,8 +1119,7 @@ static int ssl_tls13_parse_server_pre_shared_key_ext(mbedtls_ssl_context *ssl,
 #endif
     if (mbedtls_ssl_conf_has_static_psk(ssl->conf)) {
         ret = ssl_tls13_psk_get_psk(ssl, &hash_alg, &psk, &psk_len);
-        psk_is_opaque =
-            !mbedtls_svc_key_id_is_null(ssl->conf->psk_opaque);
+        psk_key = ssl->conf->psk_opaque;
     } else {
         MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
@@ -1141,20 +1138,9 @@ static int ssl_tls13_parse_server_pre_shared_key_ext(mbedtls_ssl_context *ssl,
         return MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER;
     }
 
-    if (psk_is_opaque) {
-        ret = mbedtls_ssl_set_hs_psk_opaque(
-            ssl, ssl->conf->psk_opaque);
-        if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(
-                1, "mbedtls_ssl_set_hs_psk_opaque", ret);
-            return ret;
-        }
-    } else {
-        ret = mbedtls_ssl_set_hs_psk(ssl, psk, psk_len);
-        if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_set_hs_psk", ret);
-            return ret;
-        }
+    ret = mbedtls_ssl_tls13_set_hs_psk(ssl, psk, psk_len, psk_key);
+    if (ret != 0) {
+        return ret;
     }
 
     return 0;

@@ -3788,30 +3788,36 @@ int mbedtls_ssl_conf_psk(mbedtls_ssl_config *conf,
  *                 documentation of \c mbedtls_ssl_conf_session_cache() and
  *                 \c mbedtls_ssl_conf_session_tickets_cb().
  *
- * \note           When TLS 1.3 is negotiated, external PSK identities are
- *                 always offered with SHA-256
- *                 (see ssl_tls13_psk_get_identity()).
+ * \note           The key must have type #PSA_KEY_TYPE_DERIVE.
  *
- * \note           When TLS 1.3 is being negotiated and the key is
- *                 non-exportable, it must be of type
- *                 #PSA_KEY_TYPE_DERIVE with a key policy allowing
- *                 #PSA_ALG_HKDF_EXTRACT(#PSA_ALG_SHA_256) and
- *                 #PSA_KEY_USAGE_DERIVE, so that the TLS 1.3 key
- *                 schedule can consume it via psa_key_derivation_input_key().
+ * \note           For TLS 1.2, the key must allow #PSA_KEY_USAGE_DERIVE
+ *                 and #PSA_ALG_TLS12_PSK_TO_MS(hash), where hash is the
+ *                 PRF hash of the negotiated ciphersuite
+ *                 (#PSA_ALG_SHA_256 or #PSA_ALG_SHA_384).
  *
- * \note           When TLS 1.3 is being negotiated, exportable keys are
- *                 exported and used as raw bytes, so their policy is not
- *                 checked. Consequently, when TLS 1.3 is being negotiated,
- *                 a single key can be used for both TLS 1.2 and TLS 1.3
- *                 only if it is exportable.
+ * \note           For TLS 1.3, external PSKs are currently associated
+ *                 with SHA-256. On a client, the key must allow
+ *                 #PSA_KEY_USAGE_DERIVE and
+ *                 #PSA_ALG_HKDF_EXTRACT(#PSA_ALG_SHA_256), regardless of
+ *                 whether the key is exportable. Client keys are used
+ *                 directly for derivation without being exported.
+ *                 On a server, the same requirements apply unless the key
+ *                 allows #PSA_KEY_USAGE_EXPORT. For backward compatibility,
+ *                 exportable server keys are exported and used as raw
+ *                 bytes, without requiring permission for HKDF derivation.
+ *                 This preserves support for applications that supplied
+ *                 such keys through the server PSK callback.
+ *
+ * \note           A non-exportable key can be used with both TLS 1.2
+ *                 and TLS 1.3 if its policy permits both derivation
+ *                 algorithms. Set these with psa_set_key_algorithm()
+ *                 and psa_set_key_enrollment_algorithm().
  *
  * \param conf     The SSL configuration to register the PSK with.
  * \param psk      The identifier of the key slot holding the PSK.
  *                 Until \p conf is destroyed or this function is successfully
  *                 called again, the key slot \p psk must be populated with a
- *                 key of type PSA_ALG_CATEGORY_KEY_DERIVATION whose policy
- *                 allows its use for the key derivation algorithm applied
- *                 in the handshake.
+ *                 key satisfying the type and policy requirements above.
  * \param psk_identity      The pointer to the pre-shared key identity.
  * \param psk_identity_len  The length of the pre-shared key identity
  *                          in bytes.
@@ -3858,22 +3864,9 @@ int mbedtls_ssl_set_hs_psk(mbedtls_ssl_context *ssl,
  * \note           An opaque PSK set by this function takes precedence over an
  *                 opaque PSK configured by \c mbedtls_ssl_conf_psk_opaque().
  *
- * \note           When TLS 1.3 is negotiated, external PSK identities are
- *                 always offered with SHA-256
- *                 (see ssl_tls13_psk_get_identity()).
- *
- * \note           When TLS 1.3 is being negotiated and the key is
- *                 non-exportable, it must be of type
- *                 #PSA_KEY_TYPE_DERIVE with a key policy allowing
- *                 #PSA_ALG_HKDF_EXTRACT(#PSA_ALG_SHA_256) and
- *                 #PSA_KEY_USAGE_DERIVE, so that the TLS 1.3 key
- *                 schedule can consume it via psa_key_derivation_input_key().
- *
- * \note           When TLS 1.3 is being negotiated, exportable keys are
- *                 exported and used as raw bytes, so their policy is not
- *                 checked. Consequently, when TLS 1.3 is being negotiated,
- *                 a single key can be used for both TLS 1.2 and TLS 1.3
- *                 only if it is exportable.
+ * \note           The key type, usage and algorithm policy requirements
+ *                 are the same as for a server using
+ *                 mbedtls_ssl_conf_psk_opaque().
  *
  * \param ssl      The SSL context to configure a PSK for.
  * \param psk      The identifier of the key slot holding the PSK.

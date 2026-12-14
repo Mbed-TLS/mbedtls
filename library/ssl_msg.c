@@ -1579,14 +1579,6 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
 
     size_t padlen = data[rec->data_len - 1];
 
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-    if (rec->data_len < transform->maclen + padlen + 1) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("data_len (%zu) < maclen (%zu) + padlen (%zu)",
-                                  rec->data_len,
-                                  transform->maclen,
-                                  padlen + 1));
-    }
-#endif
     mbedtls_ct_condition_t correct = mbedtls_ct_uint_ge(
         rec->data_len,
         transform->maclen + padlen + 1);
@@ -1632,11 +1624,6 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     }
     correct = mbedtls_ct_bool_and(mbedtls_ct_uint_eq(pad_count, padlen), correct);
 
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-    if (padlen > 0 && correct == MBEDTLS_CT_FALSE) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("bad padding byte detected"));
-    }
-#endif
     padlen = mbedtls_ct_size_if_else_0(correct, padlen);
 
     /* Before the last assignment to padlen, we had
@@ -1667,7 +1654,6 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
                               min_len, max_len,
                               mac_expect);
     if (ret != 0) {
-        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
         goto exit;
     }
 
@@ -1676,16 +1662,8 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
                              min_len, max_len,
                              transform->maclen);
 
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-    MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
-    MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
-#endif
-
     if (mbedtls_ct_memcmp(mac_peer, mac_expect,
                           transform->maclen) != 0) {
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-        MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
-#endif
         correct = MBEDTLS_CT_FALSE;
     }
 
@@ -1701,6 +1679,10 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
 exit:
     mbedtls_platform_zeroize(mac_peer, transform->maclen);
     mbedtls_platform_zeroize(mac_expect, transform->maclen);
+
+    if (ret != 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_decrypt_cbc_unpad_and_verify", ret);
+    }
     return ret;
 }
 #endif

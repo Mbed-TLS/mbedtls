@@ -1543,24 +1543,14 @@ static int mbedtls_ssl_decrypt_cbc_op(
 
 /* Parse the TLS CBC padding from the record, in constant time.
  *
- * On exit from this function:
- * - `*p_correct` indicates whether there was correct TLS padding.
- * - `*p_padlen <= rec->data_len` in all cases.
- * - If there was correct padding, then
- *   `*p_padlen + transform->maclen <= rec->data_len`.
- *
- * With a CBC cipher, when encrypt-then-MAC is not used, `*p_correct` and
- * `*p_padlen` are sensitive: their value must not leak directly or
- * indirectly (e.g. through timing), except that it's ok to leak the
- * the result `*p_correct && mac_ok` where `mac_ok` indicates that the
- * the decrypted and unpadded record ended with a valid MAC.
+ * Note that when this function returns MBEDTLS_ERR_SSL_INVALID_MAC,
+ * `rec->data_len` is sensitive: revealing it may help a padding oracle
+ * attack.
  */
-static void mbedtls_ssl_decrypt_cbc_unpad(
+static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
     mbedtls_ssl_context const *ssl,
     const mbedtls_ssl_transform *transform,
-    const mbedtls_record *rec,
-    mbedtls_ct_condition_t *p_correct,
-    size_t *p_padlen)
+    mbedtls_record *rec)
 {
 #if !defined(MBEDTLS_DEBUG_C)
     (void) ssl;                 /* only used for debug */
@@ -1575,9 +1565,7 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
          * insists on having at least one block. But check here for
          * robustness. */
         MBEDTLS_SSL_DEBUG_MSG(1, ("Empty plaintext found when expected to peel off the padding"));
-        *p_padlen = 0;
-        *p_correct = MBEDTLS_CT_FALSE;
-        return;
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
     }
 
     padlen = data[rec->data_len - 1];
@@ -1640,21 +1628,6 @@ static void mbedtls_ssl_decrypt_cbc_unpad(
      * If the padding was found valid, padlen hasn't been changed and the
      * previous assertion data_len >= padlen still holds. */
 
-    *p_padlen = padlen;
-    *p_correct = correct;
-}
-
-static int mbedtls_ssl_decrypt_verify_plaintext(
-    mbedtls_ssl_context const *ssl,
-    const mbedtls_ssl_transform *transform,
-    mbedtls_record *rec,
-    mbedtls_ct_condition_t *p_correct,
-    size_t padlen)
-{
-#if !defined(MBEDTLS_DEBUG_C)
-    (void) ssl;                 /* only used for debug */
-#endif
-
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
     unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
@@ -1689,8 +1662,6 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
     ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
                                      transform->tls_version,
                                      transform->taglen);
-
-    unsigned char *data = rec->buf + rec->data_offset;
 
     /*
      * The next two sizes are the minimum and maximum values of
@@ -1730,7 +1701,14 @@ static int mbedtls_ssl_decrypt_verify_plaintext(
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
         MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
 #endif
-        *p_correct = MBEDTLS_CT_FALSE;
+        correct = MBEDTLS_CT_FALSE;
+    }
+
+    /* Finally check the correct flag. We only leak this single
+     * boolean result. If something was wrong, we don't leak what
+     * or where. */
+    if (correct == MBEDTLS_CT_FALSE) {
+        ret = MBEDTLS_ERR_SSL_INVALID_MAC;
     }
 
 exit:
@@ -1851,41 +1829,27 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
          */
         case MBEDTLS_SSL_MODE_CBC:
         {
-            size_t padlen = 0;
-            mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
-
             /* Decrypt the CBC outer layer. */
             int ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
             }
 
-            /* Strip off the padding. Make sure not to leak the amount
-             * or the correctness of padding through outputs or timing,
-             * since this would feed an oracle attack. See RFC 4346 and
-             * its CBCTIME reference. */
-            mbedtls_ssl_decrypt_cbc_unpad(ssl, transform, rec,
-                                          &correct, &padlen);
-
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
             MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
                                   rec->buf + rec->data_offset, rec->data_len);
 #endif
 
-            /* Compute the MAC of the payload. Since the MAC is before
-             * the padding and we mustn't leak where the padding is
-             * through memory access timings, this is complicated! */
-            ret = mbedtls_ssl_decrypt_verify_plaintext(ssl, transform, rec,
-                                                       &correct, padlen);
+            /* Strip off the padding and verify the MAC of the payload.
+             * Make sure not to leak the amount or the correctness of padding
+             * through outputs or timing, since this would feed an
+             * oracle attack. See RFC 4346 and its CBCTIME reference.
+             * Since the MAC is before the padding and we mustn't leak
+             * where the padding is through memory access timings, the
+             * MAC verification is also complicated. */
+            ret = mbedtls_ssl_decrypt_cbc_unpad_and_verify(ssl, transform, rec);
             if (ret != 0) {
                 return ret;
-            }
-
-            /* Finally check the correct flag. We only leak this single
-             * boolean result. If something was wrong, we don't leak what
-             * or where. */
-            if (correct == MBEDTLS_CT_FALSE) {
-                return MBEDTLS_ERR_SSL_INVALID_MAC;
             }
             break;
         }

@@ -2972,19 +2972,19 @@ int mbedtls_ssl_tls13_finalize_client_hello(mbedtls_ssl_context *ssl);
  *                          a writable buffer of sufficient size to hold the
  *                          HMAC value.
  *
- * \retval 0 on success.
- * \retval #MBEDTLS_ERR_PLATFORM_HW_ACCEL_FAILED
- *         The hardware accelerator failed.
+ * \retval #PSA_SUCCESS on success.
+ * \retval A negative error code if the calculation failed (e.g. due to
+ *         an accelerator failure, or because the key is not valid).
  */
-int mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
-                    psa_algorithm_t mac_alg,
-                    const unsigned char *add_data,
-                    size_t add_data_len,
-                    const unsigned char *data,
-                    size_t data_len_secret,
-                    size_t min_data_len,
-                    size_t max_data_len,
-                    unsigned char *output);
+psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
+                             psa_algorithm_t mac_alg,
+                             const unsigned char *add_data,
+                             size_t add_data_len,
+                             const unsigned char *data,
+                             size_t data_len_secret,
+                             size_t min_data_len,
+                             size_t max_data_len,
+                             unsigned char *output);
 #endif /* MBEDTLS_TEST_HOOKS && defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) */
 
 #endif /* ssl_misc.h */

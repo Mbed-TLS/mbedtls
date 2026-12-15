@@ -74,11 +74,12 @@ void ssl_cf_hmac(int hash)
 
             /* Get the function's result */
             TEST_CF_SECRET(&in_len, sizeof(in_len));
-            TEST_EQUAL(0, mbedtls_ct_hmac(key, PSA_ALG_HMAC(alg),
-                                          add_data, sizeof(add_data),
-                                          data, in_len,
-                                          min_in_len, max_in_len,
-                                          out));
+            TEST_EQUAL(mbedtls_ct_hmac(key, PSA_ALG_HMAC(alg),
+                                       add_data, sizeof(add_data),
+                                       data, in_len,
+                                       min_in_len, max_in_len,
+                                       out),
+                       PSA_SUCCESS);
             TEST_CF_PUBLIC(&in_len, sizeof(in_len));
             TEST_CF_PUBLIC(out, out_len);
 

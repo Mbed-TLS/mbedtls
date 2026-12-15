@@ -1432,14 +1432,18 @@ static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
 
     /* Extract the additional data to authenticate.
      * Note that we haven't stripped the padding yet, so the
-     * length of the inner plaintext is wrong. These are the last
-     * two bytes. We'll update them later.
+     * length of the inner plaintext is wrong. Because of that,
+     * mbedtls_ct_tls_cbc_unpad_and_verify() wants the additional data
+     * without the inner plaintext length, so we remove it. The inner
+     * plaintext length is encoded as the last two bytes, regardless
+     * of the format (with or without CID).
      */
     unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
     size_t add_data_len;
     ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
                                      transform->tls_version,
                                      transform->taglen);
+    add_data_len -= 2;
 
     /* Check that there is room for the MAC plus the padding length byte. */
     if (data_length < mac_length + 1) {

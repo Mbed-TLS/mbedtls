@@ -19,8 +19,9 @@ void ssl_cf_hmac(int hash)
     psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
     size_t out_len, block_size;
     size_t min_in_len, in_len, max_in_len, i;
-    /* TLS additional data is 13 bytes (hence the "lucky 13" name) */
-    unsigned char add_data[13];
+    /* TLS additional data is 13 bytes (hence the "lucky 13" name),
+     * minus 2 bytes which are the length of the content. */
+    unsigned char prefix[13];
     unsigned char ref_out[MBEDTLS_MD_MAX_SIZE];
     unsigned char *data = NULL;
     unsigned char *out = NULL;
@@ -62,17 +63,21 @@ void ssl_cf_hmac(int hash)
         for (in_len = min_in_len; in_len <= max_in_len; in_len++) {
             mbedtls_test_set_step(max_in_len * 10000 + in_len);
 
-            /* Set up dummy data and add_data */
+            /* Set up dummy data and prefix */
             rec_num++;
-            memset(add_data, rec_num, sizeof(add_data));
+            memset(prefix, rec_num, sizeof(prefix));
             for (i = 0; i < in_len; i++) {
                 data[i] = (i & 0xff) ^ rec_num;
             }
+            unsigned char in_len_encoded[2] = {
+                (in_len >> 8) & 0xff,
+                in_len & 0xff,
+            };
 
             /* Get the function's result */
             TEST_CF_SECRET(&in_len, sizeof(in_len));
             TEST_EQUAL(mbedtls_ct_hmac(key, PSA_ALG_HMAC(alg),
-                                       add_data, sizeof(add_data),
+                                       prefix, sizeof(prefix),
                                        data, in_len,
                                        min_in_len, max_in_len,
                                        out),
@@ -82,8 +87,10 @@ void ssl_cf_hmac(int hash)
 
             TEST_EQUAL(PSA_SUCCESS, psa_mac_verify_setup(&operation,
                                                          key, alg));
-            TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation, add_data,
-                                                   sizeof(add_data)));
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation, prefix,
+                                                   sizeof(prefix)));
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation, in_len_encoded,
+                                                   sizeof(in_len_encoded)));
             TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation,
                                                    data, in_len));
             TEST_EQUAL(PSA_SUCCESS, psa_mac_verify_finish(&operation,

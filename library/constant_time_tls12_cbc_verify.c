@@ -25,8 +25,8 @@
 MBEDTLS_STATIC_TESTABLE
 psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
                              psa_algorithm_t mac_alg,
-                             const unsigned char *add_data,
-                             size_t add_data_len,
+                             const unsigned char *prefix,
+                             size_t prefix_len,
                              const unsigned char *data,
                              size_t data_len_secret,
                              size_t min_data_len,
@@ -51,6 +51,7 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
     psa_algorithm_t hash_alg = PSA_ALG_HMAC_GET_HASH(mac_alg);
     const size_t block_size = PSA_HASH_BLOCK_LENGTH(hash_alg);
     unsigned char key_buf[MAX_HASH_BLOCK_LENGTH];
+    unsigned char data_len_encoded[2];
     const size_t hash_size = PSA_HASH_LENGTH(hash_alg);
     psa_hash_operation_t operation = PSA_HASH_OPERATION_INIT;
     size_t hash_length;
@@ -89,7 +90,9 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
 
     /* Now compute inner_hash = HASH(ikey + msg) */
     PSA_CHK(psa_hash_update(&operation, key_buf, block_size));
-    PSA_CHK(psa_hash_update(&operation, add_data, add_data_len));
+    PSA_CHK(psa_hash_update(&operation, prefix, prefix_len));
+    MBEDTLS_PUT_UINT16_BE((uint16_t) data_len_secret, data_len_encoded, 0);
+    PSA_CHK(psa_hash_update(&operation, data_len_encoded, sizeof(data_len_encoded)));
     PSA_CHK(psa_hash_update(&operation, data, min_data_len));
 
     /* Fill the hash buffer in advance with something that is
@@ -133,6 +136,7 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
 
 cleanup:
     mbedtls_platform_zeroize(key_buf, MAX_HASH_BLOCK_LENGTH);
+    mbedtls_platform_zeroize(data_len_encoded, sizeof(data_len_encoded));
     mbedtls_platform_zeroize(aux_out, PSA_HASH_MAX_SIZE);
 
     psa_hash_abort(&operation);
@@ -144,7 +148,7 @@ cleanup:
 
 psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
     mbedtls_svc_key_id_t mac_key, psa_algorithm_t mac_alg,
-    unsigned char *add_data, size_t add_data_len,
+    const unsigned char *prefix, size_t prefix_length,
     const unsigned char *data, size_t data_length,
     unsigned *p_correct, size_t *p_payload_len)
 {
@@ -205,8 +209,6 @@ psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
      * data_length >= mac_length + padlen + 1. */
 
     size_t payload_len = data_length - padlen - mac_length;
-    /* Fix the payload length in the additional authenticated data */
-    MBEDTLS_PUT_UINT16_BE(payload_len, add_data, add_data_len - 2);
 
     unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
     unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
@@ -219,7 +221,7 @@ psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
     const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
 
     psa_status_t status = mbedtls_ct_hmac(mac_key, mac_alg,
-                                          add_data, add_data_len,
+                                          prefix, prefix_length,
                                           data, payload_len,
                                           min_len, max_len,
                                           mac_expect);

@@ -3279,9 +3279,9 @@ X509 Get time (UTC with invalid time zone #1)
 depends_on:MBEDTLS_X509_USE_C
 x509_get_time:MBEDTLS_ASN1_UTC_TIME:"000229121212J":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
 
-X509 Get time (UTC with invalid time zone #2)
+X509 Get time (UTC with time zone offset)
 depends_on:MBEDTLS_X509_USE_C
-x509_get_time:MBEDTLS_ASN1_UTC_TIME:"000229121212+0300":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"000229121212+0300":0:2000:2:29:9:12:12
 
 X509 Get time (Date with invalid tag)
 depends_on:MBEDTLS_X509_USE_C
@@ -3297,15 +3297,15 @@ x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"20000229121":MBEDTLS_ERR_X509_INVAL
 
 X509 Get time (UTC without seconds)
 depends_on:MBEDTLS_X509_USE_C
-x509_get_time:MBEDTLS_ASN1_UTC_TIME:"0002291212":MBEDTLS_ERR_X509_INVALID_DATE:2000:2:29:12:12:0
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"0002291212":0:2000:2:29:12:12:0
 
 X509 Get time (UTC without seconds and with invalid time zone #1)
 depends_on:MBEDTLS_X509_USE_C
 x509_get_time:MBEDTLS_ASN1_UTC_TIME:"0002291212J":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
 
-X509 Get time (UTC without second and with invalid time zone #2)
+X509 Get time (UTC without seconds and with time zone offset)
 depends_on:MBEDTLS_X509_USE_C
-x509_get_time:MBEDTLS_ASN1_UTC_TIME:"0002291212+0300":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"0002291212+0300":0:2000:2:29:9:12:0
 
 X509 Get time (UTC invalid character in year)
 depends_on:MBEDTLS_X509_USE_C
@@ -3346,6 +3346,70 @@ x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"20000229000000Z":0:2000:2:29:0:0:0
 X509 Get time (Generalized Time invalid leap year not multiple of 4, 100 or 400)
 depends_on:MBEDTLS_X509_USE_C
 x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"19910229000000Z":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (UTC without seconds, year 1950)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"5001010000":0:1950:1:1:0:0:0
+
+X509 Get time (UTC without seconds and with Z)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"5001010000Z":0:1950:1:1:0:0:0
+
+X509 Get time (UTC with time zone +0100, date rolls back to the previous year)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"500101000000+0100":0:1949:12:31:23:0:0
+
+X509 Get time (UTC with time zone -0130)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"500101000000-0130":0:1950:1:1:1:30:0
+
+X509 Get time (Generalized Time without seconds)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"202501010000":0:2025:1:1:0:0:0
+
+X509 Get time (Generalized Time without seconds and with time zone +0230)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"202501010000+0230":0:2024:12:31:21:30:0
+
+X509 Get time (UTC without seconds and with invalid time zone hour)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"5001010000+2400":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (UTC without seconds, truncated)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"50010100":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (Generalized Time with time zone +0001, year underflow)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"00000101000000+0001":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (Generalized Time with time zone -0100, year overflow)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"99991231235900-0100":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (UTC with time zone +0100, date rolls back to the leap day)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"000301003000+0100":0:2000:2:29:23:30:0
+
+X509 Get time (UTC with invalid time zone minute)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"000301003000+01a0":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (UTC without seconds, with Z followed by a time zone)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"0003010030Z+0100":MBEDTLS_ERR_X509_INVALID_DATE:0:0:0:0:0:0
+
+X509 Get time (Generalized Time with time zone -0100, date rolls forward to the next year)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"20231231233000-0100":0:2024:1:1:0:30:0
+
+X509 Get time (Generalized Time with time zone -2359, date rolls forward from the leap day)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_GENERALIZED_TIME:"20240229235959-2359":0:2024:3:1:23:58:59
+
+X509 Get time (UTC without seconds and with time zone +0000)
+depends_on:MBEDTLS_X509_USE_C
+x509_get_time:MBEDTLS_ASN1_UTC_TIME:"5001010000+0000":0:1950:1:1:0:0:0
 
 X509 CRT verify restart: trusted EE, max_ops=0 (disabled)
 depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_ALG_SHA_256:PSA_WANT_ECC_SECP_R1_256

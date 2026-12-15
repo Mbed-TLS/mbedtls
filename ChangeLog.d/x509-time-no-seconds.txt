@@ -1,0 +1,5 @@
+Features
+   * Accept X.509 dates (UTCTime and GeneralizedTime) that omit the seconds
+     or that carry a timezone offset in the form +hhmm or -hhmm, instead of
+     rejecting the certificate or CRL. Offsets are converted to UTC.
+     Fixes #815.

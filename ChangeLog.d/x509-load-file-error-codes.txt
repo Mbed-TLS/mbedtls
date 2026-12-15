@@ -1,0 +1,4 @@
+Changes
+   * mbedtls_x509_crt_parse_file(), mbedtls_x509_crl_parse_file() and
+     mbedtls_x509_csr_parse_file() now return MBEDTLS_ERR_X509_FILE_IO_ERROR,
+     not MBEDTLS_ERR_PK_FILE_IO_ERROR, when the file cannot be read.

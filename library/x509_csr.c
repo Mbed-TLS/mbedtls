@@ -515,7 +515,7 @@ int mbedtls_x509_csr_parse_file(mbedtls_x509_csr *csr, const char *path)
     size_t n;
     unsigned char *buf;
 
-    if ((ret = mbedtls_pk_load_file(path, &buf, &n)) != 0) {
+    if ((ret = mbedtls_x509_load_file(path, &buf, &n)) != 0) {
         return ret;
     }
 

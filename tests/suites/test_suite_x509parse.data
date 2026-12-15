@@ -318,6 +318,15 @@ X509 CRL Unsupported non-critical extension (issuingDistributionPoint)
 depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY:PSA_WANT_ALG_SHA_256
 mbedtls_x509_crl_parse:"../framework/data_files/parse_input/crl-idpnc.pem":0
 
+X509 CRL parse file: nonexistent file
+mbedtls_x509_crl_parse:"../framework/data_files/no-such-file.crl":MBEDTLS_ERR_X509_FILE_IO_ERROR
+
+X509 CRT parse file: nonexistent file
+x509parse_crt_file:"../framework/data_files/no-such-file.crt":MBEDTLS_ERR_X509_FILE_IO_ERROR
+
+X509 CSR parse file: nonexistent file
+mbedtls_x509_csr_parse_file:"../framework/data_files/no-such-file.csr":"":MBEDTLS_ERR_X509_FILE_IO_ERROR
+
 X509 CSR Information RSA with MD5
 depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_ALG_MD5:PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY:!MBEDTLS_X509_REMOVE_INFO
 mbedtls_x509_csr_info:"../framework/data_files/parse_input/server1.req.md5":"CSR version   \: 1\nsubject name  \: C=NL, O=PolarSSL, CN=PolarSSL Server 1\nsigned using  \: RSA with MD5\nRSA key size  \: 2048 bits\n"

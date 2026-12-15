@@ -61,7 +61,7 @@ void pkcs7_parse(char *pkcs7_file, int res_expect)
      * must be called before. */
     USE_PSA_INIT();
 
-    res = mbedtls_pk_load_file(pkcs7_file, &pkcs7_buf, &buflen);
+    res = mbedtls_x509_load_file(pkcs7_file, &pkcs7_buf, &buflen);
     TEST_EQUAL(res, 0);
 
     res = pkcs7_parse_buffer(pkcs7_buf, buflen);
@@ -90,11 +90,11 @@ void pkcs7_parse_reuse(char *first_pkcs7_file, char *second_pkcs7_file,
      * must be called before. */
     USE_PSA_INIT();
 
-    TEST_EQUAL(mbedtls_pk_load_file(first_pkcs7_file, &first_pkcs7_buf,
-                                    &first_buflen), 0);
+    TEST_EQUAL(mbedtls_x509_load_file(first_pkcs7_file, &first_pkcs7_buf,
+                                      &first_buflen), 0);
 
-    TEST_EQUAL(mbedtls_pk_load_file(second_pkcs7_file, &second_pkcs7_buf,
-                                    &second_buflen), 0);
+    TEST_EQUAL(mbedtls_x509_load_file(second_pkcs7_file, &second_pkcs7_buf,
+                                      &second_buflen), 0);
 
     TEST_EQUAL(mbedtls_pkcs7_parse_der(&pkcs7, first_pkcs7_buf,
                                        first_buflen),
@@ -166,7 +166,7 @@ void pkcs7_verify(char *pkcs7_file,
         mbedtls_x509_crt_init(crts[i]);
     }
 
-    res = mbedtls_pk_load_file(pkcs7_file, &pkcs7_buf, &buflen);
+    res = mbedtls_x509_load_file(pkcs7_file, &pkcs7_buf, &buflen);
     TEST_EQUAL(res, 0);
 
     res = mbedtls_pkcs7_parse_der(&pkcs7, pkcs7_buf, buflen);

@@ -154,6 +154,13 @@ psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
 {
     size_t mac_length = PSA_HASH_LENGTH(PSA_ALG_HMAC_GET_HASH(mac_alg));
 
+    if (data_length < mac_length + 1) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+    if (data_length > 65535) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+
     size_t padlen = data[data_length - 1];
 
     mbedtls_ct_condition_t correct = mbedtls_ct_uint_ge(

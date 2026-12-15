@@ -92,7 +92,9 @@ class CoverageTask(outcome_analysis.CoverageTask):
             # More granularity of key pair type enablement macros
             # than we care to test.
             # https://github.com/Mbed-TLS/mbedtls/issues/9590
+            'Config: !PSA_WANT_KEY_TYPE_ML_DSA_KEY_PAIR_DERIVE',
             'Config: !PSA_WANT_KEY_TYPE_ML_DSA_KEY_PAIR_EXPORT',
+            'Config: !PSA_WANT_KEY_TYPE_ML_DSA_KEY_PAIR_GENERATE',
             'Config: !PSA_WANT_KEY_TYPE_ML_DSA_KEY_PAIR_IMPORT',
             # The PASSWORD key type is always enabled.
             'Config: !PSA_WANT_KEY_TYPE_PASSWORD',

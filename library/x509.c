@@ -651,7 +651,7 @@ static int x509_time_add_minutes(mbedtls_x509_time *tm, int minutes)
     while (total >= 1440) {
         total -= 1440;
         if (++tm->day > (int) x509_days_in_month((unsigned int) tm->year,
-                                                  (unsigned int) tm->mon)) {
+                                                 (unsigned int) tm->mon)) {
             tm->day = 1;
             if (++tm->mon > 12) {
                 tm->mon = 1;

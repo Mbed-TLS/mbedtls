@@ -1888,9 +1888,7 @@ int mbedtls_x509_load_file(const char *path, unsigned char **buf, size_t *n)
 
     if (fread(*buf, 1, *n, f) != *n) {
         fclose(f);
-
         mbedtls_zeroize_and_free(*buf, *n);
-
         return MBEDTLS_ERR_X509_FILE_IO_ERROR;
     }
 

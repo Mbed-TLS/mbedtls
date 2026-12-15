@@ -122,6 +122,7 @@ OBJS_X509= \
 	   # This line is intentionally left blank
 
 OBJS_TLS= \
+	  constant_time_tls12_cbc_verify.o \
 	  debug.o \
 	  mps_reader.o \
 	  mps_trace.o \

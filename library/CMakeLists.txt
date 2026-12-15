@@ -14,6 +14,7 @@ set(src_x509
 )
 
 set(src_tls
+    constant_time_tls12_cbc_verify.c
     debug.c
     mps_reader.c
     mps_trace.c

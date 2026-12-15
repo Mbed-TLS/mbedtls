@@ -234,9 +234,9 @@ psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
                              min_len, max_len,
                              mac_length);
 
-    if (mbedtls_ct_memcmp(mac_peer, mac_expect, mac_length) != 0) {
-        correct = MBEDTLS_CT_FALSE;
-    }
+    mbedtls_ct_condition_t mac_bad =
+        mbedtls_ct_bool(mbedtls_ct_memcmp(mac_peer, mac_expect, mac_length));
+    correct = mbedtls_ct_bool_and(correct, mbedtls_ct_bool_not(mac_bad));
 
     *p_correct = (unsigned) correct;
 

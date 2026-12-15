@@ -245,41 +245,6 @@ uint32_t mbedtls_ssl_get_extension_mask(unsigned int extension_type);
  * counter (8) + header (5) + IV(16) + MAC (16-48) + padding (0-256).
  */
 
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-
-/* This macro determines whether CBC is supported. */
-#if defined(PSA_WANT_ALG_CBC_NO_PADDING)      &&                                  \
-    (defined(PSA_WANT_KEY_TYPE_AES)     ||                                  \
-    defined(PSA_WANT_KEY_TYPE_CAMELLIA) ||                                  \
-    defined(PSA_WANT_KEY_TYPE_ARIA))
-#define MBEDTLS_SSL_SOME_SUITES_USE_CBC
-#endif
-
-/* This macro determines whether a ciphersuite using a
- * stream cipher can be used. */
-#if defined(MBEDTLS_SSL_NULL_CIPHERSUITES)
-#define MBEDTLS_SSL_SOME_SUITES_USE_STREAM
-#endif
-
-/* This macro determines whether the CBC construct used in TLS 1.2 is supported. */
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && \
-    defined(MBEDTLS_SSL_PROTO_TLS1_2)
-#define MBEDTLS_SSL_SOME_SUITES_USE_TLS_CBC
-#endif
-
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM) || \
-    defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
-#define MBEDTLS_SSL_SOME_SUITES_USE_MAC
-#endif
-
-/* This macro determines whether a ciphersuite uses Encrypt-then-MAC with CBC */
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && \
-    defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
-#define MBEDTLS_SSL_SOME_SUITES_USE_CBC_ETM
-#endif
-
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
 /* Ciphersuites using HMAC */
 #if defined(PSA_WANT_ALG_SHA_384)

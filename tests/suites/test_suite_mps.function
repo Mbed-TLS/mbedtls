@@ -17,6 +17,19 @@
 
 /* End of compile-time configuration. */
 
+#if defined(TEST_SUITE_MPS_READER) && defined(MBEDTLS_MPS_STATE_VALIDATION)
+/* Return a pseudorandom number from the test framework's deterministic,
+ * platform-independent generator. */
+static uint32_t mps_test_rand(mbedtls_test_rnd_pseudo_info *rnd_info)
+{
+    unsigned char buf[4];
+
+    mbedtls_test_rnd_pseudo_rand(rnd_info, buf, sizeof(buf));
+    return ((uint32_t) buf[0] << 24) | ((uint32_t) buf[1] << 16) |
+           ((uint32_t) buf[2] << 8) | (uint32_t) buf[3];
+}
+#endif /* TEST_SUITE_MPS_READER && MBEDTLS_MPS_STATE_VALIDATION */
+
 /* END_HEADER */
 
 /* BEGIN_DEPENDENCIES
@@ -840,10 +853,10 @@ void mbedtls_mps_reader_random_usage(int num_out_chunks,
      * stream of outgoing/incoming data for the lower/upper layers, even if
      * most of the random calls fail.
      *
-     * NOTE: This test uses rand() for random data, which is not optimal.
-     *       Instead, it would be better to get the random data from a
-     *       static buffer. This both eases reproducibility and allows
-     *       simple conversion to a fuzz target.
+     * The random choices and data come from the test framework's
+     * deterministic pseudorandom generator, seeded from the test
+     * parameters, so that a given test case behaves identically on
+     * all platforms and on every run.
      */
     int ret;
     unsigned char *acc = NULL;
@@ -861,14 +874,17 @@ void mbedtls_mps_reader_random_usage(int num_out_chunks,
     int reclaimed = 1; /* Have to call reclaim at least once before
                         * returning the reader to the upper layer. */
     mbedtls_mps_reader rd;
+    mbedtls_test_rnd_pseudo_info rnd_info;
+
+    memset(&rnd_info, 0, sizeof(rnd_info));
+    rnd_info.key[0] = (uint32_t) num_out_chunks;
+    rnd_info.key[1] = (uint32_t) max_chunk_size;
+    rnd_info.key[2] = (uint32_t) max_request;
+    rnd_info.key[3] = (uint32_t) acc_size;
 
     if (acc_size > 0) {
         TEST_CALLOC(acc, acc_size);
     }
-
-    /* This probably needs to be changed because we want
-     * our tests to be deterministic. */
-    //    srand( time( NULL ) );
 
     TEST_CALLOC(outgoing, num_out_chunks * max_chunk_size);
     TEST_CALLOC(incoming, num_out_chunks * max_chunk_size);
@@ -882,7 +898,7 @@ void mbedtls_mps_reader_random_usage(int num_out_chunks,
     while (cur_out_chunk < (unsigned) num_out_chunks) {
         if (mode == 0) {
             /* Choose randomly between reclaim and feed */
-            rand_op = rand() % 2;
+            rand_op = mps_test_rand(&rnd_info) % 2;
 
             if (rand_op == 0) {
                 /* Reclaim */
@@ -902,10 +918,11 @@ void mbedtls_mps_reader_random_usage(int num_out_chunks,
                     continue;
                 }
 
-                tmp_size = (rand() % max_chunk_size) + 1;
+                tmp_size = (mps_test_rand(&rnd_info) % max_chunk_size) + 1;
                 TEST_CALLOC(tmp, tmp_size);
 
-                TEST_ASSERT(mbedtls_test_rnd_std_rand(NULL, tmp, tmp_size) == 0);
+                TEST_ASSERT(mbedtls_test_rnd_pseudo_rand(&rnd_info,
+                                                         tmp, tmp_size) == 0);
                 ret = mbedtls_mps_reader_feed(&rd, tmp, tmp_size);
 
                 if (ret == 0 || ret == MBEDTLS_ERR_MPS_READER_NEED_MORE) {
@@ -925,18 +942,18 @@ void mbedtls_mps_reader_random_usage(int num_out_chunks,
 
             /* Randomly switch to consumption mode if reclaim
              * was called at least once. */
-            if (reclaimed == 1 && rand() % 3 == 0) {
+            if (reclaimed == 1 && mps_test_rand(&rnd_info) % 3 == 0) {
                 in_fetch = 0;
                 mode = 1;
             }
         } else {
             /* Choose randomly between get tolerating fewer data,
              * get not tolerating fewer data, and commit. */
-            rand_op = rand() % 3;
+            rand_op = mps_test_rand(&rnd_info) % 3;
             if (rand_op == 0 || rand_op == 1) {
                 mbedtls_mps_size_t get_size, real_size;
                 unsigned char *chunk_get;
-                get_size = (rand() % max_request) + 1;
+                get_size = (mps_test_rand(&rnd_info) % max_request) + 1;
                 if (rand_op == 0) {
                     ret = mbedtls_mps_reader_get(&rd, get_size, &chunk_get,
                                                  &real_size);
@@ -963,7 +980,7 @@ void mbedtls_mps_reader_random_usage(int num_out_chunks,
             }
 
             /* Randomly switch back to preparation */
-            if (rand() % 3 == 0) {
+            if (mps_test_rand(&rnd_info) % 3 == 0) {
                 reclaimed = 0;
                 mode = 0;
             }

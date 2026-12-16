@@ -2581,6 +2581,15 @@ static int x509_crt_verify_chain(
             return 0;
         }
 
+        /* Count intermediate self-issued (not necessarily self-signed) certs.
+         * These can occur with some strategies for key rollover, see [SIRO],
+         * and should be excluded from max_pathlen checks. This includes the
+         * child itself, so count it before looking for its parent. */
+        if (ver_chain->len != 1 &&
+            x509_name_cmp(&child->issuer, &child->subject) == 0) {
+            self_cnt++;
+        }
+
 #if defined(MBEDTLS_ECP_RESTARTABLE)
 find_parent:
 #endif
@@ -2630,14 +2639,6 @@ find_parent:
         if (parent == NULL) {
             *flags |= MBEDTLS_X509_BADCERT_NOT_TRUSTED;
             return 0;
-        }
-
-        /* Count intermediate self-issued (not necessarily self-signed) certs.
-         * These can occur with some strategies for key rollover, see [SIRO],
-         * and should be excluded from max_pathlen checks. */
-        if (ver_chain->len != 1 &&
-            x509_name_cmp(&child->issuer, &child->subject) == 0) {
-            self_cnt++;
         }
 
         /* path_cnt is 0 for the first intermediate CA,

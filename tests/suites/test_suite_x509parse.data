@@ -2725,6 +2725,14 @@ X509 CRT verify chain #10 (zero pathlen root, valid)
 depends_on:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
 mbedtls_x509_crt_verify_chain:"../framework/data_files/dir4/cert92.crt":"../framework/data_files/dir4/cert91.crt":0:0:"":0
 
+X509 CRT verify chain #10a (zero pathlen root, self-issued int)
+depends_on:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
+mbedtls_x509_crt_verify_chain:"../framework/data_files/self-issued-server.crt ../framework/data_files/self-issued-int-ca.crt":"../framework/data_files/self-issued-ca.crt":0:0:"":0
+
+X509 CRT verify chain #10b (zero pathlen root, self-issued+int)
+depends_on:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
+mbedtls_x509_crt_verify_chain:"../framework/data_files/self-issued-server2.crt ../framework/data_files/self-issued-int-ca2.crt ../framework/data_files/self-issued-int-ca.crt":"../framework/data_files/self-issued-ca.crt":MBEDTLS_X509_BADCERT_NOT_TRUSTED:MBEDTLS_ERR_X509_CERT_VERIFY_FAILED:"":0
+
 X509 CRT verify chain #11 (valid chain, missing profile)
 depends_on:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
 mbedtls_x509_crt_verify_chain:"../framework/data_files/dir4/cert92.crt":"../framework/data_files/dir4/cert91.crt":-1:MBEDTLS_ERR_X509_BAD_INPUT_DATA:"nonesuch":0
@@ -3434,6 +3442,18 @@ x509_verify_restart:"../framework/data_files/server10_int3-bs.pem":"../framework
 X509 CRT verify restart: one int, int badsign, max_ops=500
 depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_ALG_SHA_256:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384:PSA_HAVE_ALG_SOME_RSA_VERIFY
 x509_verify_restart:"../framework/data_files/server10_int3-bs.pem":"../framework/data_files/test-int-ca2.crt":MBEDTLS_ERR_X509_CERT_VERIFY_FAILED:MBEDTLS_X509_BADCERT_NOT_TRUSTED:500:25:100
+
+X509 CRT verify restart: self-issued int, max_ops=0 (disabled)
+depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
+x509_verify_restart:"../framework/data_files/self-issued-server_int-ca.crt":"../framework/data_files/self-issued-ca.crt":0:0:0:0:0
+
+X509 CRT verify restart: self-issued int, max_ops=1
+depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
+x509_verify_restart:"../framework/data_files/self-issued-server_int-ca.crt":"../framework/data_files/self-issued-ca.crt":0:0:1:100:10000
+
+X509 CRT verify restart: self-issued int, max_ops=500
+depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_ALG_SHA_256:PSA_HAVE_ALG_ECDSA_VERIFY:PSA_WANT_ECC_SECP_R1_256
+x509_verify_restart:"../framework/data_files/self-issued-server_int-ca.crt":"../framework/data_files/self-issued-ca.crt":0:0:500:20:80
 
 X509 ext types accessor: ext type present
 depends_on:MBEDTLS_X509_CRT_PARSE_C

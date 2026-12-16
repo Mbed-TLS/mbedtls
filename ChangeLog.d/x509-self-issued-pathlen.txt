@@ -1,0 +1,6 @@
+Bugfix
+   * Fix X.509 chain verification counting a self-issued intermediate CA
+     certificate against the pathLenConstraint of the CA that issued it.
+     RFC 5280 excludes self-issued certificates from this check, so such
+     chains, as used for CA key rollover, were wrongly rejected with
+     MBEDTLS_X509_BADCERT_NOT_TRUSTED. Fixes #11129.

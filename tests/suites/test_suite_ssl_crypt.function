@@ -1175,6 +1175,13 @@ exit:
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2 */
 void ssl_decrypt_explicit_nonce(int cipher_type, int tag_mode)
 {
+    /* Test that for AEAD modes with an explicit nonce,
+     * mbedtls_ssl_decrypt_buf() uses the nonce received on the wire.
+     * A round trip with mbedtls_ssl_encrypt_buf() followed by
+     * mbedtls_ssl_decrypt_buf() would only test this if the nonce on
+     * the wire happens to be the one that mbedtls_ssl_encrypt_buf()
+     * would choose. */
+
     mbedtls_ssl_transform t_enc, t_dec;
     mbedtls_record rec;
     unsigned char *buf = NULL;
@@ -1384,6 +1391,7 @@ void ssl_tls13_decrypt_inner_plaintext(int ciphersuite,
     rec.buf = buf;
     rec.data_offset = data_offset;
     rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    /* TLS 1.3 uses the version identifier from TLS 1.2 on the wire. */
     mbedtls_ssl_write_version(rec.ver,
                               MBEDTLS_SSL_TRANSPORT_STREAM,
                               MBEDTLS_SSL_VERSION_TLS1_2);
@@ -1403,7 +1411,8 @@ void ssl_tls13_decrypt_inner_plaintext(int ciphersuite,
     memcpy(aad + 1, rec.ver, sizeof(rec.ver));
     MBEDTLS_PUT_UINT16_BE(ciphertext_len, aad, 3);
 
-    /* Bypass encrypt_buf(), which would append a content type and padding. */
+    /* Manually craft input that has a valid authentication tag, but where
+     * the authenticated data may be malformed. */
     TEST_EQUAL(psa_aead_encrypt(transform_send.psa_key_enc, transform_send.psa_alg,
                                 nonce, sizeof(nonce), aad, sizeof(aad),
                                 inner_plaintext->x, inner_plaintext->len,

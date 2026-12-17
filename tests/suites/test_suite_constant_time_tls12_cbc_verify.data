@@ -530,6 +530,50 @@ CBC unpad and verify fail: SHA-384 not supported, key=48
 depends_on:!PSA_WANT_ALG_SHA_384
 cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA_384):48
 
+CBC unpad and verify fail: bad key id
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_256:0:0:PSA_ERROR_INVALID_HANDLE
+
+CBC unpad and verify fail: non-exportable key
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_256:0:32:PSA_ERROR_NOT_PERMITTED
+
+CBC unpad and verify fail: SHA-1, key too short
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_1:PSA_KEY_USAGE_EXPORT:19:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-256, key too short
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_256:PSA_KEY_USAGE_EXPORT:31:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-384, key too short
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_384:PSA_KEY_USAGE_EXPORT:47:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-1, key too long
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_1:PSA_KEY_USAGE_EXPORT:21:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-256, key too long
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_256:PSA_KEY_USAGE_EXPORT:33:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-384, key too long
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_384:PSA_KEY_USAGE_EXPORT:49:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-1, key longer than block
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_1:PSA_KEY_USAGE_EXPORT:65:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-256, key longer than block
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_256:PSA_KEY_USAGE_EXPORT:65:PSA_ERROR_INVALID_ARGUMENT
+
+CBC unpad and verify fail: SHA-384, key longer than block
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_key:PSA_ALG_SHA_384:PSA_KEY_USAGE_EXPORT:129:PSA_ERROR_INVALID_ARGUMENT
+
 #### mbedtls_ct_hmac ####
 
 Constant-flow HMAC: SHA1

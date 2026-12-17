@@ -318,6 +318,50 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_bad_key(int hash_alg, int usage, int key_len,
+                                  int expected_status)
+{
+    psa_algorithm_t const mac_alg = PSA_ALG_HMAC(hash_alg);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    const unsigned char prefix[11] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING =
+        "ABCDEFGHIJK";
+    unsigned char data[99];
+    memset(data, 0, sizeof(data));
+    unsigned correct;
+    size_t reported_payload_length = SIZE_MAX;
+
+    PSA_INIT();
+
+    if (key_len > 0) {
+        psa_set_key_usage_flags(&attributes, usage);
+        psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+        psa_set_key_bits(&attributes, PSA_BYTES_TO_BITS(key_len));
+        PSA_ASSERT(psa_generate_key(&attributes, &key));
+    }
+
+    psa_status_t actual_status =
+        mbedtls_ct_tls_cbc_unpad_and_verify(
+            key, mac_alg, prefix, sizeof(prefix), data, sizeof(data),
+            &correct, &reported_payload_length);
+    if (actual_status == PSA_ERROR_BUFFER_TOO_SMALL &&
+        expected_status == PSA_ERROR_INVALID_ARGUMENT) {
+        /* Depending on internal handling details, if the key is too large
+         * for the block size, this may either be detected when the library
+         * tries to export the key, or after exporting. This block
+         * runs when the key is to large that it can't be exported,
+         * and that's a pass. */
+    } else {
+        TEST_EQUAL(actual_status, expected_status);
+    }
+
+exit:
+    psa_destroy_key(key);
+    PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_TEST_HOOKS */
 void ssl_cf_hmac(int hash)
 {

@@ -33,6 +33,13 @@
 #define MAX_HASH_BLOCK_LENGTH PSA_HASH_BLOCK_LENGTH(PSA_ALG_SHA_1)
 #endif
 
+#define PSA_CHK(func_call)        \
+    do {                            \
+        status = (func_call);       \
+        if (status != PSA_SUCCESS) \
+        goto cleanup;           \
+    } while (0)
+
 MBEDTLS_STATIC_TESTABLE
 psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
                              psa_algorithm_t mac_alg,
@@ -74,13 +81,6 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
 
     size_t mac_key_length;
     size_t i;
-
-#define PSA_CHK(func_call)        \
-    do {                            \
-        status = (func_call);       \
-        if (status != PSA_SUCCESS) \
-        goto cleanup;           \
-    } while (0)
 
     PSA_CHK(psa_export_key(key, key_buf, sizeof(key_buf), &mac_key_length));
     /* In principle, this function works as long as the key is shorter
@@ -146,8 +146,6 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
     PSA_CHK(psa_hash_update(&operation, output, hash_size));
     PSA_CHK(psa_hash_finish(&operation, output, hash_size, &hash_length));
 
-#undef PSA_CHK
-
 cleanup:
     mbedtls_platform_zeroize(key_buf, MAX_HASH_BLOCK_LENGTH);
     mbedtls_platform_zeroize(data_len_encoded, sizeof(data_len_encoded));
@@ -157,8 +155,6 @@ cleanup:
     psa_hash_abort(&aux_operation);
     return status;
 }
-
-#undef MAX_HASH_BLOCK_LENGTH
 
 psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
     mbedtls_svc_key_id_t mac_key, psa_algorithm_t mac_alg,

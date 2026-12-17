@@ -1,0 +1,481 @@
+/* BEGIN_HEADER */
+
+#include <mbedtls/md.h>
+#include <constant_time_tls12_cbc_verify.h>
+
+#include <test/constant_flow.h>
+
+/* Run mbedtls_ct_tls_cbc_unpad_and_verify(), expecting a successful
+ * calculation.
+ * Pass expected_payload_length = -1 if the input is not correct.
+ */
+static int check_verify(
+    mbedtls_svc_key_id_t key, psa_algorithm_t mac_alg,
+    const unsigned char *prefix, size_t prefix_length,
+    const unsigned char *data, size_t data_length,
+    int expected_payload_length)
+{
+    unsigned correct = 42;
+    TEST_CF_SECRET(&correct, sizeof(correct));
+    size_t reported_payload_length = SIZE_MAX;
+    TEST_CF_SECRET(&reported_payload_length, sizeof(reported_payload_length));
+    TEST_CF_SECRET(data, data_length);
+
+    PSA_ASSERT(mbedtls_ct_tls_cbc_unpad_and_verify(
+                   key, mac_alg, prefix, prefix_length, data, data_length,
+                   &correct, &reported_payload_length));
+
+    if (expected_payload_length >= 0) {
+        TEST_EQUAL(correct, (unsigned) -1);
+        TEST_EQUAL(reported_payload_length, expected_payload_length);
+    } else {
+        TEST_EQUAL(correct, 0);
+    }
+
+    return 1;
+
+exit:
+    return 0;
+}
+/* END_HEADER */
+
+/* BEGIN_DEPENDENCIES
+ * depends_on:MBEDTLS_SSL_SOME_SUITES_USE_TLS_CBC
+ * END_DEPENDENCIES
+ */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify(int hash_alg_arg,
+                          int prefix_length_arg,
+                          int payload_length_arg,
+                          int padlen_arg)
+{
+    /* Parameters used in TLS:
+     * - hash_alg: MD5, SHA1, SHA256, SHA384.
+     * - prefix_length: add_data_len - 2 where add_data_len is the.
+     *   add_data_len=13 in TLS. add_data_len=23+cid_len with CID.
+     * - payload_length: limited to 2^14 + change.
+     * - padlen: any value from 0 to 255 is valid, but
+     *   payload_length + mac_length + padlen is a multiple of the
+     *   cipher block size (which is always 16 nowadays).
+     */
+
+    psa_algorithm_t const hash_alg = hash_alg_arg;
+    size_t const prefix_length = prefix_length_arg;
+    size_t const payload_length = payload_length_arg;
+    unsigned char const padlen = padlen_arg;
+
+    psa_algorithm_t const mac_alg = PSA_ALG_HMAC(hash_alg);
+    size_t const mac_length = PSA_HASH_LENGTH(hash_alg);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    size_t const key_length = mac_length;
+    mbedtls_svc_key_id_t key_ref = MBEDTLS_SVC_KEY_ID_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
+    unsigned char mac[PSA_HASH_MAX_SIZE];
+    unsigned char *key_buf = NULL;
+    unsigned char *prefix = NULL;
+    unsigned char *data = NULL;
+
+    PSA_INIT();
+
+    /* Sanity checks */
+    TEST_LE_S(0, padlen_arg);
+    TEST_LE_U(padlen_arg, 255);
+    TEST_LE_U(payload_length + mac_length + padlen, 65535);
+
+    TEST_CALLOC(prefix, prefix_length);
+    for (size_t i = 0; i < prefix_length; i++) {
+        prefix[i] = (unsigned char) ('A' + i);
+    }
+    TEST_CF_SECRET(prefix, prefix_length);
+    size_t const data_length = payload_length + mac_length + padlen + 1;
+    /* Some test cases have very large data (64kB). Allow the test to
+     * be skipped on platforms where this is too much. */
+    TEST_CALLOC_OR_SKIP(data, data_length);
+    for (size_t i = 0; i < payload_length; i++) {
+        data[i] = (unsigned char) ('a' + i);
+    }
+
+    /* Use a constant key for ease of debugging */
+    TEST_CALLOC(key_buf, key_length);
+    memset(key_buf, 'K', key_length);
+    TEST_CF_SECRET(key_buf, key_length);
+    /* The only policy requirement on the key is to be exportable.
+     * The SIGN_MESSAGE usage is likely, but not actually required. */
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    PSA_ASSERT(psa_import_key(&attributes, key_buf, key_length, &key));
+
+    /* Calculate the reference MAC using standard functions. */
+    unsigned char length_bytes[2] = {
+        (unsigned char) (payload_length >> 8),
+        (unsigned char) payload_length,
+    };
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, mac_alg);
+    PSA_ASSERT(psa_import_key(&attributes, key_buf, key_length, &key_ref));
+    PSA_ASSERT(psa_mac_sign_setup(&operation, key_ref, mac_alg));
+    PSA_ASSERT(psa_mac_update(&operation, prefix, prefix_length));
+    PSA_ASSERT(psa_mac_update(&operation, length_bytes,
+                              sizeof(length_bytes)));
+    PSA_ASSERT(psa_mac_update(&operation, data, payload_length));
+    size_t mac_out_len;
+    PSA_ASSERT(psa_mac_sign_finish(&operation, mac, sizeof(mac), &mac_out_len));
+    TEST_EQUAL(mac_out_len, mac_length);
+
+    /* Valid payload, MAC and padding. */
+    memcpy(data + payload_length, mac, mac_length);
+    unsigned char *const padding = data + payload_length + mac_length;
+    memset(padding, padlen, padlen + 1);
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, payload_length)) {
+        goto exit;
+    }
+
+    /* Invalid padding (interior byte); good MAC. */
+    for (size_t i = 0; i < padlen; i++) {
+        mbedtls_test_set_step(1000 + i);
+        padding[i] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        padding[i] ^= 1;
+    }
+
+    /* Invalid padding (last byte); good MAC (but it won't be found
+     * at the position given by padlen).
+     * For n=0, or with low probability for padlen=0 and low n, that's
+     * actually valid padding but a bad MAC.) */
+    for (unsigned n = 0; n <= 255; n++) {
+        if (n != padlen) {
+            mbedtls_test_set_step(2000 + n);
+            padding[padlen] = n;
+            if (!check_verify(key, mac_alg, prefix, prefix_length,
+                              data, data_length, -1)) {
+                goto exit;
+            }
+        }
+    }
+    padding[padlen] = padlen;
+
+    /* Valid padding, invalid MAC due to altered prefix. */
+    if (prefix_length != 0) {
+        mbedtls_test_set_step(3000);
+        prefix[0] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        prefix[0] ^= 1;
+    }
+    if (prefix_length >= 2) {
+        mbedtls_test_set_step(3000 + prefix_length - 1);
+        prefix[prefix_length - 1] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        prefix[prefix_length - 1] ^= 1;
+    }
+
+    /* Valid padding, invalid MAC due to altered payload. */
+    if (payload_length != 0) {
+        mbedtls_test_set_step(4000);
+        data[0] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        data[0] ^= 1;
+    }
+    if (payload_length >= 2) {
+        mbedtls_test_set_step(4000 + payload_length - 1);
+        data[payload_length - 1] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        data[payload_length - 1] ^= 1;
+    }
+
+    /* Valid padding, invalid MAC due to altered MAC. */
+    mbedtls_test_set_step(6000);
+    data[payload_length] ^= 1;
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, -1)) {
+        goto exit;
+    }
+    data[payload_length] ^= 1;
+    mbedtls_test_set_step(6000 + mac_length - 1);
+    data[payload_length + mac_length - 1] ^= 1;
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, -1)) {
+        goto exit;
+    }
+    data[payload_length + mac_length - 1] ^= 1;
+
+    /* Invalid padding and invalid MAC. */
+    mbedtls_test_set_step(6100);
+    data[payload_length + mac_length - 1] ^= 1;
+    --padding[padlen];
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, -1)) {
+        goto exit;
+    }
+    data[payload_length + mac_length - 1] ^= 1;
+    padding[padlen] = padlen;
+
+exit:
+    psa_mac_abort(&operation);
+    psa_destroy_key(key);
+    psa_destroy_key(key_ref);
+    mbedtls_free(key_buf);
+    mbedtls_free(prefix);
+    mbedtls_free(data);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_bad_data_length(int hash_alg_arg,
+                                          int data_length_arg)
+{
+    psa_algorithm_t const hash_alg = hash_alg_arg;
+    size_t const data_length = data_length_arg;
+
+    psa_algorithm_t const mac_alg = PSA_ALG_HMAC(hash_alg);
+    size_t const mac_length = PSA_HASH_LENGTH(hash_alg);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    unsigned char key_bytes[PSA_HASH_MAX_SIZE];
+    const unsigned char prefix[11] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING =
+        "ABCDEFGHIJK";
+    unsigned correct;
+    size_t reported_payload_length = SIZE_MAX;
+
+    PSA_INIT();
+
+    /* Sanity check: this test is for long data (the length cannot be
+     * encoded in two bytes) or short data (no room for MAC + padlen byte). */
+    if (data_length <= 65535) {
+        TEST_LE_U(data_length, mac_length);
+    }
+
+    memset(key_bytes, 'K', mac_length);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    PSA_ASSERT(psa_import_key(&attributes, key_bytes, mac_length, &key));
+
+    /* The data should not be read at all. Pass a null pointer,
+     * so that we would get a crash (on most platforms) if the
+     * function attempts to read the data before checking the
+     * minimum length. */
+    TEST_EQUAL(mbedtls_ct_tls_cbc_unpad_and_verify(
+                   key, mac_alg, prefix, sizeof(prefix), NULL, data_length,
+                   &correct, &reported_payload_length),
+               PSA_ERROR_INVALID_ARGUMENT);
+
+exit:
+    psa_destroy_key(key);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_max_length(int hash_alg, int padlen)
+{
+    size_t const mac_length = PSA_HASH_LENGTH(hash_alg);
+    size_t const payload_max = 65535 - mac_length - 1 - padlen;
+    test_cbc_unpad_and_verify(hash_alg, 11, payload_max, padlen);
+    goto exit;
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_bad_alg(int alg, int key_len)
+{
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    unsigned char *key_bytes = NULL;
+    const unsigned char prefix[11] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING =
+        "ABCDEFGHIJK";
+    unsigned correct;
+    size_t reported_payload_length = SIZE_MAX;
+
+    PSA_INIT();
+
+    TEST_CALLOC(key_bytes, key_len);
+    memset(key_bytes, 'K', key_len);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    PSA_ASSERT(psa_import_key(&attributes, key_bytes, key_len, &key));
+
+    /* The data should not be read at all. Pass a null pointer,
+     * so that we would get a crash (on most platforms) if the
+     * function attempts to read the data before checking the
+     * minimum length. */
+    /* The key should not be used. Insist on INVALID_ARGUMENT,
+     * not NOT_PERMITTED which we'd get if the code tries to export
+     * the key. */
+    TEST_EQUAL(mbedtls_ct_tls_cbc_unpad_and_verify(
+                   key, alg, prefix, sizeof(prefix), NULL, 99,
+                   &correct, &reported_payload_length),
+               PSA_ERROR_INVALID_ARGUMENT);
+
+exit:
+    mbedtls_free(key_bytes);
+    psa_destroy_key(key);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_bad_key(int hash_alg, int usage, int key_len,
+                                  int expected_status)
+{
+    psa_algorithm_t const mac_alg = PSA_ALG_HMAC(hash_alg);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    const unsigned char prefix[11] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING =
+        "ABCDEFGHIJK";
+    unsigned char data[99];
+    memset(data, 0, sizeof(data));
+    unsigned correct;
+    size_t reported_payload_length = SIZE_MAX;
+
+    PSA_INIT();
+
+    if (key_len > 0) {
+        psa_set_key_usage_flags(&attributes, usage);
+        psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+        psa_set_key_bits(&attributes, PSA_BYTES_TO_BITS(key_len));
+        PSA_ASSERT(psa_generate_key(&attributes, &key));
+    }
+
+    psa_status_t actual_status =
+        mbedtls_ct_tls_cbc_unpad_and_verify(
+            key, mac_alg, prefix, sizeof(prefix), data, sizeof(data),
+            &correct, &reported_payload_length);
+    if (actual_status == PSA_ERROR_BUFFER_TOO_SMALL &&
+        expected_status == PSA_ERROR_INVALID_ARGUMENT) {
+        /* Depending on internal handling details, if the key is too large
+         * for the block size, this may either be detected when the library
+         * tries to export the key, or after exporting. This block
+         * runs when the key is to large that it can't be exported,
+         * and that's a pass. */
+    } else {
+        TEST_EQUAL(actual_status, expected_status);
+    }
+
+exit:
+    psa_destroy_key(key);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_TEST_HOOKS */
+void ssl_cf_hmac(int hash)
+{
+    /*
+     * Test the function mbedtls_ct_hmac() against a reference
+     * implementation.
+     */
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_algorithm_t alg;
+    psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
+    size_t out_len, block_size;
+    size_t min_in_len, in_len, max_in_len, i;
+    /* TLS additional data is 13 bytes (hence the "lucky 13" name),
+     * minus 2 bytes which are the length of the content. */
+    unsigned char prefix[13];
+    unsigned char ref_out[MBEDTLS_MD_MAX_SIZE];
+    unsigned char *data = NULL;
+    unsigned char *out = NULL;
+    unsigned char rec_num = 0;
+
+    USE_PSA_INIT();
+
+    alg = PSA_ALG_HMAC(mbedtls_md_psa_alg_from_type(hash));
+
+    out_len = PSA_HASH_LENGTH(alg);
+    block_size = PSA_HASH_BLOCK_LENGTH(alg);
+
+    /* mbedtls_ct_hmac() requires the key to be exportable */
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT |
+                            PSA_KEY_USAGE_VERIFY_HASH);
+    psa_set_key_algorithm(&attributes, PSA_ALG_HMAC(alg));
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+
+    /* Use allocated out buffer to catch overwrites */
+    TEST_CALLOC(out, out_len);
+
+    /* Set up dummy key */
+    memset(ref_out, 42, sizeof(ref_out));
+    TEST_EQUAL(PSA_SUCCESS, psa_import_key(&attributes,
+                                           ref_out, out_len,
+                                           &key));
+    /*
+     * Test all possible lengths up to a point. The difference between
+     * max_in_len and min_in_len is at most 255, and make sure they both vary
+     * by at least one block size.
+     */
+    for (max_in_len = 0; max_in_len <= 255 + block_size; max_in_len++) {
+        mbedtls_test_set_step(max_in_len * 10000);
+
+        /* Use allocated in buffer to catch overreads */
+        TEST_CALLOC(data, max_in_len);
+
+        min_in_len = max_in_len > 255 ? max_in_len - 255 : 0;
+        for (in_len = min_in_len; in_len <= max_in_len; in_len++) {
+            mbedtls_test_set_step(max_in_len * 10000 + in_len);
+
+            /* Set up dummy data and prefix */
+            rec_num++;
+            memset(prefix, rec_num, sizeof(prefix));
+            for (i = 0; i < in_len; i++) {
+                data[i] = (i & 0xff) ^ rec_num;
+            }
+            unsigned char in_len_encoded[2] = {
+                (in_len >> 8) & 0xff,
+                in_len & 0xff,
+            };
+
+            /* Get the function's result */
+            TEST_CF_SECRET(&in_len, sizeof(in_len));
+            TEST_EQUAL(mbedtls_ct_hmac(key, PSA_ALG_HMAC(alg),
+                                       prefix, sizeof(prefix),
+                                       data, in_len,
+                                       min_in_len, max_in_len,
+                                       out),
+                       PSA_SUCCESS);
+            TEST_CF_PUBLIC(&in_len, sizeof(in_len));
+            TEST_CF_PUBLIC(out, out_len);
+
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_verify_setup(&operation,
+                                                         key, alg));
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation, prefix,
+                                                   sizeof(prefix)));
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation, in_len_encoded,
+                                                   sizeof(in_len_encoded)));
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_update(&operation,
+                                                   data, in_len));
+            TEST_EQUAL(PSA_SUCCESS, psa_mac_verify_finish(&operation,
+                                                          out, out_len));
+        }
+
+        mbedtls_free(data);
+        data = NULL;
+    }
+
+exit:
+    psa_mac_abort(&operation);
+    psa_destroy_key(key);
+
+    mbedtls_free(data);
+    mbedtls_free(out);
+
+    USE_PSA_DONE();
+}
+/* END_CASE */

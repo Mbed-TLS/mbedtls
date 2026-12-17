@@ -89,7 +89,7 @@ component_test_suite_with_psasim()
 
     # psasim takes an extremely long execution time on some test suites so we
     # exclude them from the list.
-    SKIP_TEST_SUITES="constant_time_hmac,lmots,lms"
+    SKIP_TEST_SUITES='constant_time_[^/]*,lmots,lms,[^/]*pbkdf[^/]*'
     export SKIP_TEST_SUITES
 
     msg "run test suites"

@@ -131,6 +131,100 @@ void cbc_unpad_and_verify(int hash_alg_arg,
         goto exit;
     }
 
+    /* Invalid padding (interior byte); good MAC. */
+    for (size_t i = 0; i < padlen; i++) {
+        mbedtls_test_set_step(1000 + i);
+        padding[i] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        padding[i] ^= 1;
+    }
+
+    /* Invalid padding (last byte); good MAC (but it won't be found
+     * at the position given by padlen).
+     * For n=0, or with low probability for padlen=0 and low n, that's
+     * actually valid padding but a bad MAC.) */
+    for (unsigned n = 0; n <= 255; n++) {
+        if (n != padlen) {
+            mbedtls_test_set_step(2000 + n);
+            padding[padlen] = n;
+            if (!check_verify(key, mac_alg, prefix, prefix_length,
+                              data, data_length, -1)) {
+                goto exit;
+            }
+        }
+    }
+    padding[padlen] = padlen;
+
+    /* Valid padding, invalid MAC due to altered prefix. */
+    if (prefix_length != 0) {
+        mbedtls_test_set_step(3000);
+        prefix[0] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        prefix[0] ^= 1;
+    }
+    if (prefix_length >= 2) {
+        mbedtls_test_set_step(3000 + prefix_length - 1);
+        prefix[prefix_length - 1] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        prefix[prefix_length - 1] ^= 1;
+    }
+
+    /* Valid padding, invalid MAC due to altered payload. */
+    if (payload_length != 0) {
+        mbedtls_test_set_step(4000);
+        data[0] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        data[0] ^= 1;
+    }
+    if (payload_length >= 2) {
+        mbedtls_test_set_step(4000 + payload_length - 1);
+        data[payload_length - 1] ^= 1;
+        if (!check_verify(key, mac_alg, prefix, prefix_length,
+                          data, data_length, -1)) {
+            goto exit;
+        }
+        data[payload_length - 1] ^= 1;
+    }
+
+    /* Valid padding, invalid MAC due to altered MAC. */
+    mbedtls_test_set_step(6000);
+    data[payload_length] ^= 1;
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, -1)) {
+        goto exit;
+    }
+    data[payload_length] ^= 1;
+    mbedtls_test_set_step(6000 + mac_length - 1);
+    data[payload_length + mac_length - 1] ^= 1;
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, -1)) {
+        goto exit;
+    }
+    data[payload_length + mac_length - 1] ^= 1;
+
+    /* Invalid padding and invalid MAC. */
+    mbedtls_test_set_step(6100);
+    data[payload_length + mac_length - 1] ^= 1;
+    --padding[padlen];
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, -1)) {
+        goto exit;
+    }
+    data[payload_length + mac_length - 1] ^= 1;
+    padding[padlen] = padlen;
+
 exit:
     psa_mac_abort(&operation);
     psa_destroy_key(key);

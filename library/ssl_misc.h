@@ -1794,11 +1794,111 @@ int mbedtls_ssl_get_key_exchange_md_tls1_2(mbedtls_ssl_context *ssl,
 #endif
 
 void mbedtls_ssl_transform_init(mbedtls_ssl_transform *transform);
+
+/** Authenticated encryption of a TLS record.
+ *
+ * If the record protection mode indicates a null cipher suite, no actual
+ * encryption is done, only authentication with a MAC.
+ *
+ * \param[in] ssl           The SSL context. It is only used for debug messages.
+ * \param[in,out] transform The SSL transform to apply, i.e. the parameters
+ *                          of the authenticated encryption.
+ *                          On input, the following fields must be set:
+ *                          - `tls_version`, `psa_alg`;
+ *                          - `encrypt_then_mac`
+ *                            if EtM is enabled at compile time;
+ *                          - `out_cid`, `out_cid_len`
+ *                            if CID is enabled at compile time;
+ *                          - `taglen`;
+ *                          - `maclen`, `psa_mac_alg`, `psa_mac_enc` if
+ *                            the mode uses a MAC;
+ *                          - `iv_enc`, `fixed_ivlen`, `ivlen`, `psa_key_enc`
+ *                            if the mode uses AEAD;
+ *                          - `ivlen`, `psa_key_enc`, `maclen`, `psa_mac_enc`,
+ *                            `psa_mac_alg` if the mode uses CBC.
+ *                          If the mode uses CBC, `iv_enc` is set to the
+ *                          chosen IV on success, and indeterminate on
+ *                          error. For other modes, `iv_enc` is unchanged.
+ * \param[in,out] rec       The record to encrypt.
+ *                          - \c ctr (in): the sequence number.
+ *                          - \c type (in/out): the record type.
+ *                            On entry, this must be set to the payload type.
+ *                            On success, it is updated to the wire type.
+ *                            Indeterminate on error.
+ *                          - \c ver (in): the protocol version.
+ *                          - \c buf, \c buf_len (in/out): a buffer containing
+ *                            the payload (on entry) or the wire format (on
+ *                            success), at the extent determined by
+ *                            \c data_offset and \c data_len.
+ *                            The pointer and length are read-only.
+ *                            The content is indeterminate on error.
+ *                            Note that the buffer must be large enough
+ *                            for the authenticated ciphertext (including CID,
+ *                            IV, etc.), otherwise this function errors out.
+ *                          - \c data_offset, \c data_len: the extent of the
+ *                            data in the buffer.
+ *                            Both \c data_offset and \c data_len may be updated.
+ *                            They are indeterminate on error.
+ *                          - \c cid_len, \c cid (out): the CID
+ *                            (\c cid_len = 0 if not using a CID).
+ *                            On entry, \c cid_len must be 0.
+ *                            On success, it is copied from the transform.
+ *                            Indeterminate on error.
+ *
+ * \return 0 on success, or a negative error code.
+ */
 MBEDTLS_CHECK_RETURN_CRITICAL
 int mbedtls_ssl_encrypt_buf(mbedtls_ssl_context *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec);
 MBEDTLS_CHECK_RETURN_CRITICAL
+
+/** Authenticated decryption of a TLS record.
+ *
+ * If the record protection mode indicates a null cipher suite, no actual
+ * decryption is done, only authentication with a MAC.
+ *
+ * \param[in] ssl           The SSL context. It is only used for debug messages.
+ * \param[in,out] transform The SSL transform to apply, i.e. the parameters
+ *                          of the authenticated decryption.
+ *                          On input, the following fields must be set:
+ *                          - `tls_version`, `psa_alg`;
+ *                          - `encrypt_then_mac`
+ *                            if EtM is enabled at compile time;
+ *                          - `in_cid`, `in_cid_len`
+ *                            if CID is enabled at compile time;
+ *                          - `taglen`;
+ *                          - `maclen`, `psa_mac_alg`, `psa_mac_dec` if
+ *                            the mode uses a MAC;
+ *                          - `iv_dec`, `fixed_ivlen`, `ivlen`, `psa_key_dec`
+ *                            if the mode uses AEAD;
+ *                          - `ivlen`, `psa_key_dec`, `maclen`, `psa_mac_dec`,
+ *                            `psa_mac_alg` if the mode uses CBC.
+ *                          If the mode uses CBC, `iv_dec` is set to the
+ *                          parsed IV on success, and indeterminate on
+ *                          error. For other modes, `iv_dec` is unchanged.
+ * \param[in,out] rec       The record to decrypt.
+ *                          - \c ctr (in): the sequence number.
+ *                          - \c type (in/out): the record type.
+ *                            On entry, this must be set to the wire type.
+ *                            On success, it is updated to the payload type.
+ *                            Indeterminate on error.
+ *                          - \c ver (in): the protocol version.
+ *                          - \c buf, \c buf_len (in/out): a buffer containing
+ *                            the wire format (on entry) or the payload (on
+ *                            success), at the extent determined by
+ *                            \c data_offset and \c data_len.
+ *                            The pointer and length are read-only.
+ *                            The content is indeterminate on error.
+ *                          - \c data_offset, \c data_len: the extent of the
+ *                            data in the buffer.
+ *                            Both \c data_offset and \c data_len may be updated.
+ *                            They are indeterminate on error.
+ *                          - \c cid_len, \c cid (in): the CID read from the wire
+ *                            (\c cid_len = 0 if not using a CID).
+ *
+ * \return 0 on success, or a negative error code.
+ */
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec);

@@ -550,7 +550,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     }
 
     /* Test with altered metadata: sequence number. */
-    mbedtls_test_set_step(1);
+    mbedtls_test_set_step(100);
     rec = baseline;
     memcpy(buf, encrypted_buf, baseline.data_len);
     rec.ctr[sizeof(rec.ctr) - 1] ^= 1;
@@ -564,7 +564,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     }
 
     /* Test with altered metadata: record type. */
-    mbedtls_test_set_step(2);
+    mbedtls_test_set_step(200);
     rec = baseline;
     memcpy(buf, encrypted_buf, baseline.data_len);
     rec.type ^= 1;
@@ -578,22 +578,19 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     }
 
     /* Test with altered metadata: version. */
-    mbedtls_test_set_step(3);
-    rec = baseline;
-    memcpy(buf, encrypted_buf, baseline.data_len);
-    rec.ver[0] ^= 1;
-    rec_before_decrypt = rec;
-    TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
-               MBEDTLS_ERR_SSL_INVALID_MAC);
-    TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
-    rec = baseline;
-    memcpy(buf, encrypted_buf, baseline.data_len);
-    rec.ver[1] ^= 1;
-    TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
-               MBEDTLS_ERR_SSL_INVALID_MAC);
-    if (!using_cbc) {
-        TEST_MEMORY_COMPARE(t_dec.iv_dec, sizeof(t_dec.iv_dec),
-                            iv_backup, sizeof(iv_backup));
+    for (size_t i = 0; i < sizeof(rec.ver); i++) {
+        mbedtls_test_set_step(300 + i);
+        rec = baseline;
+        memcpy(buf, encrypted_buf, baseline.data_len);
+        rec.ver[i] ^= 1;
+        rec_before_decrypt = rec;
+        TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
+                   MBEDTLS_ERR_SSL_INVALID_MAC);
+        TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
+        if (!using_cbc) {
+            TEST_MEMORY_COMPARE(t_dec.iv_dec, sizeof(t_dec.iv_dec),
+                                iv_backup, sizeof(iv_backup));
+        }
     }
 
     /* Test with an alterered protected record (including alteration

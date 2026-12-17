@@ -10549,6 +10549,21 @@ run_test    "DTLS fragmenting: both (MTU=133)" \
             -c "fragmenting CertificateVerify handshake message" \
             -C "error"
 
+# With an MTU of 40, the unencrypted handshake messages can be fragmented, but
+# the encrypted Finished message leaves no room for a handshake fragment:
+# 40 - 37 (record expansion with AES-128-GCM) < 12 (fragment header).
+# The handshake must fail instead of looping forever.
+requires_config_enabled MBEDTLS_SSL_PROTO_DTLS
+run_test    "DTLS fragmenting: MTU too small for the encrypted Finished" \
+            "$P_SRV dtls=1 debug_level=2 psk=73776f726466697368" \
+            "$P_CLI dtls=1 debug_level=2 psk=73776f726466697368 \
+             force_ciphersuite=TLS-PSK-WITH-AES-128-GCM-SHA256 \
+             mtu=40" \
+            1 \
+            -c "fragmenting ClientHello handshake message" \
+            -c "MTU too low for record expansion" \
+            -c "mbedtls_ssl_handshake returned -0x7080"
+
 # Test for automatic MTU reduction on repeated resend.
 # Forcing ciphersuite for this test to fit the MTU of 508 with full config.
 # The ratio of max/min timeout should ideally equal 4 to accept two

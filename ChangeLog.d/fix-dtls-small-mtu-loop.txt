@@ -1,0 +1,5 @@
+Bugfix
+   * Fix an infinite loop in DTLS handshakes when the MTU set with
+     mbedtls_ssl_set_mtu() leaves too little room after the record
+     expansion to send a handshake message or ChangeCipherSpec. The
+     handshake now fails with MBEDTLS_ERR_SSL_FEATURE_UNAVAILABLE.

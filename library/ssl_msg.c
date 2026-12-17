@@ -2287,6 +2287,12 @@ int mbedtls_ssl_flight_transmit(mbedtls_ssl_context *ssl)
         /* CCS is copied as is, while HS messages may need fragmentation */
         if (cur->type == MBEDTLS_SSL_MSG_CHANGE_CIPHER_SPEC) {
             if (max_frag_len == 0) {
+                if (ssl->out_left == 0) {
+                    /* Flushing will not make room: the datagram is empty. */
+                    MBEDTLS_SSL_DEBUG_MSG(1, ("MTU too low for record expansion"));
+                    return MBEDTLS_ERR_SSL_FEATURE_UNAVAILABLE;
+                }
+
                 if ((ret = mbedtls_ssl_flush_output(ssl)) != 0) {
                     return ret;
                 }
@@ -2313,6 +2319,12 @@ int mbedtls_ssl_flight_transmit(mbedtls_ssl_context *ssl)
                     if (ret != 0) {
                         return ret;
                     }
+                }
+
+                if (ssl->out_left == 0) {
+                    /* Flushing will not make room: the datagram is empty. */
+                    MBEDTLS_SSL_DEBUG_MSG(1, ("MTU too low for record expansion"));
+                    return MBEDTLS_ERR_SSL_FEATURE_UNAVAILABLE;
                 }
 
                 if ((ret = mbedtls_ssl_flush_output(ssl)) != 0) {

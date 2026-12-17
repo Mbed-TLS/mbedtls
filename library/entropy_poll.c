@@ -62,6 +62,7 @@ int mbedtls_platform_entropy_poll(void *data, unsigned char *output, size_t len,
             return MBEDTLS_ERR_ENTROPY_SOURCE_FAILED;
         }
 
+        output += ulong_bytes;
         *olen += ulong_bytes;
         len -= ulong_bytes;
     }

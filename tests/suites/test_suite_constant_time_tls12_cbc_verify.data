@@ -500,6 +500,36 @@ CBC unpad and verify fail (long data): SHA-256, len=65536
 depends_on:PSA_WANT_ALG_SHA_256
 cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_256:65536
 
+CBC unpad and verify fail (bad algorihtm): CMAC
+cbc_unpad_and_verify_bad_alg:PSA_ALG_CMAC:16
+
+CBC unpad and verify fail (bad algorihtm): SHA-256
+cbc_unpad_and_verify_bad_alg:PSA_ALG_SHA_256:32
+
+CBC unpad and verify fail (bad algorihtm): PSA_ALG_HMAC(0)
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(0):42
+
+CBC unpad and verify fail (bad algorihtm): HMAC-SHA-512
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA_512):64
+
+CBC unpad and verify fail (bad algorihtm): HMAC-SHA3-256
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA3_256):32
+
+CBC unpad and verify fail (bad algorihtm): HMAC-SHA3-384
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA3_384):48
+
+CBC unpad and verify fail: SHA-1 not supported, key=48
+depends_on:!PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA_1):48
+
+CBC unpad and verify fail: SHA-256 not supported, key=48
+depends_on:!PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA_256):48
+
+CBC unpad and verify fail: SHA-384 not supported, key=48
+depends_on:!PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_alg:PSA_ALG_HMAC(PSA_ALG_SHA_384):48
+
 #### mbedtls_ct_hmac ####
 
 Constant-flow HMAC: SHA1

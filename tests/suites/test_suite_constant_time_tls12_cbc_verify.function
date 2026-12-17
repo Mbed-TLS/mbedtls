@@ -236,6 +236,88 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_bad_data_length(int hash_alg_arg,
+                                          int data_length_arg)
+{
+    psa_algorithm_t const hash_alg = hash_alg_arg;
+    size_t const data_length = data_length_arg;
+
+    psa_algorithm_t const mac_alg = PSA_ALG_HMAC(hash_alg);
+    size_t const mac_length = PSA_HASH_LENGTH(hash_alg);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    unsigned char key_bytes[PSA_HASH_MAX_SIZE];
+    const unsigned char prefix[11] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING =
+        "ABCDEFGHIJK";
+    unsigned correct;
+    size_t reported_payload_length = SIZE_MAX;
+
+    PSA_INIT();
+
+    /* Sanity check: this test is for long data (the length cannot be
+     * encoded in two bytes) or short data (no room for MAC + padlen byte). */
+    if (data_length <= 65535) {
+        TEST_LE_U(data_length, mac_length);
+    }
+
+    memset(key_bytes, 'K', mac_length);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    PSA_ASSERT(psa_import_key(&attributes, key_bytes, mac_length, &key));
+
+    /* The data should not be read at all. Pass a null pointer,
+     * so that we would get a crash (on most platforms) if the
+     * function attempts to read the data before checking the
+     * minimum length. */
+    TEST_EQUAL(mbedtls_ct_tls_cbc_unpad_and_verify(
+                   key, mac_alg, prefix, sizeof(prefix), NULL, data_length,
+                   &correct, &reported_payload_length),
+               PSA_ERROR_INVALID_ARGUMENT);
+
+exit:
+    psa_destroy_key(key);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_bad_alg(int alg, int key_len)
+{
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    unsigned char *key_bytes = NULL;
+    const unsigned char prefix[11] MBEDTLS_ATTRIBUTE_UNTERMINATED_STRING =
+        "ABCDEFGHIJK";
+    unsigned correct;
+    size_t reported_payload_length = SIZE_MAX;
+
+    PSA_INIT();
+
+    TEST_CALLOC(key_bytes, key_len);
+    memset(key_bytes, 'K', key_len);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    PSA_ASSERT(psa_import_key(&attributes, key_bytes, key_len, &key));
+
+    /* The data should not be read at all. Pass a null pointer,
+     * so that we would get a crash (on most platforms) if the
+     * function attempts to read the data before checking the
+     * minimum length. */
+    /* The key should not be used. Insist on INVALID_ARGUMENT,
+     * not NOT_PERMITTED which we'd get if the code tries to export
+     * the key. */
+    TEST_EQUAL(mbedtls_ct_tls_cbc_unpad_and_verify(
+                   key, alg, prefix, sizeof(prefix), NULL, 99,
+                   &correct, &reported_payload_length),
+               PSA_ERROR_INVALID_ARGUMENT);
+
+exit:
+    mbedtls_free(key_bytes);
+    psa_destroy_key(key);
+    PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_TEST_HOOKS */
 void ssl_cf_hmac(int hash)
 {

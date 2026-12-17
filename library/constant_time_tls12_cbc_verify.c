@@ -14,11 +14,22 @@
 #include "constant_time_internal.h" // for internal mbedtls_ct_xxx functions
 #include "mbedtls/constant_time.h"
 
+/* Determine buffer sizes suitable for all supported hashes. */
+/* Enumerate the supported hashes in decreasing order of OUTPUT size. */
+#if defined(PSA_WANT_ALG_SHA_384)
+#define MAX_MAC_LENGTH PSA_HASH_LENGTH(PSA_ALG_SHA_384)
+#elif defined(PSA_WANT_ALG_SHA_256)
+#define MAX_MAC_LENGTH PSA_HASH_LENGTH(PSA_ALG_SHA_256)
+#elif defined(PSA_WANT_ALG_SHA_1)
+#define MAX_MAC_LENGTH PSA_HASH_LENGTH(PSA_ALG_SHA_1)
+#endif
+
+/* Enumerate the supported hashes in decreasing order of BLOCK size. */
 #if defined(PSA_WANT_ALG_SHA_384)
 #define MAX_HASH_BLOCK_LENGTH PSA_HASH_BLOCK_LENGTH(PSA_ALG_SHA_384)
 #elif defined(PSA_WANT_ALG_SHA_256)
 #define MAX_HASH_BLOCK_LENGTH PSA_HASH_BLOCK_LENGTH(PSA_ALG_SHA_256)
-#else /* See check_config.h */
+#elif defined(PSA_WANT_ALG_SHA_1)
 #define MAX_HASH_BLOCK_LENGTH PSA_HASH_BLOCK_LENGTH(PSA_ALG_SHA_1)
 #endif
 
@@ -152,7 +163,26 @@ psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
     const unsigned char *data, size_t data_length,
     unsigned *p_correct, size_t *p_payload_len)
 {
-    size_t mac_length = PSA_HASH_LENGTH(PSA_ALG_HMAC_GET_HASH(mac_alg));
+    size_t mac_length;
+    switch (mac_alg) {
+#if defined(PSA_WANT_ALG_SHA_1)
+        case PSA_ALG_HMAC(PSA_ALG_SHA_1):
+            mac_length = PSA_HASH_LENGTH(PSA_ALG_SHA_1);
+            break;
+#endif
+#if defined(PSA_WANT_ALG_SHA_256)
+        case PSA_ALG_HMAC(PSA_ALG_SHA_256):
+            mac_length = PSA_HASH_LENGTH(PSA_ALG_SHA_256);
+            break;
+#endif
+#if defined(PSA_WANT_ALG_SHA_384)
+        case PSA_ALG_HMAC(PSA_ALG_SHA_384):
+            mac_length = PSA_HASH_LENGTH(PSA_ALG_SHA_384);
+            break;
+#endif
+        default:
+            return PSA_ERROR_INVALID_ARGUMENT;
+    }
 
     if (data_length < mac_length + 1) {
         return PSA_ERROR_INVALID_ARGUMENT;
@@ -217,8 +247,8 @@ psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
 
     size_t payload_len = data_length - padlen - mac_length;
 
-    unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
-    unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
+    unsigned char mac_expect[MAX_MAC_LENGTH] = { 0 };
+    unsigned char mac_peer[MAX_MAC_LENGTH] = { 0 };
 
     /*
      * The next two sizes are the minimum and maximum values of

@@ -82,12 +82,15 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
         goto cleanup;           \
     } while (0)
 
-    /* Export MAC key
-     * We assume key length is always exactly the output size
-     * which is never more than the block size, thus we use block_size
-     * as the key buffer size.
-     */
-    PSA_CHK(psa_export_key(key, key_buf, block_size, &mac_key_length));
+    PSA_CHK(psa_export_key(key, key_buf, sizeof(key_buf), &mac_key_length));
+    /* In principle, this function works as long as the key is shorter
+     * than the block size. But TLS only ever uses a key that has the same
+     * length as the MAC. To simplify reasoning and testing, insist on
+     * that specific key size. */
+    if (mac_key_length != hash_size) {
+        status = PSA_ERROR_INVALID_ARGUMENT;
+        goto cleanup;
+    }
 
     /* Calculate ikey */
     for (i = 0; i < mac_key_length; i++) {

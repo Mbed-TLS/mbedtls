@@ -28,6 +28,7 @@
  *
  * \param key               The HMAC key.
  *                          It must be exportable.
+ *                          It must be have the same length as the MAC.
  * \param mac_alg           The algorithm to use for the MAC.
  *                          It must be one of HMAC-SHA-1, HMAC-SHA-256
  *                          or HMAC-SHA-384.
@@ -49,8 +50,8 @@
  *                          HMAC value.
  *
  * \retval #PSA_SUCCESS on success.
- * \retval A negative error code if the calculation failed (e.g. due to
- *         an accelerator failure, or because the key is not valid).
+ * \retval A negative error code if the calculation failed (due to
+ *         invalid parameters or to an operational error).
  */
 psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
                              psa_algorithm_t mac_alg,
@@ -75,6 +76,7 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
  *
  * \param mac_key           The key for MAC verification.
  *                          It must be exportable.
+ *                          It must be have the same length as the MAC.
  * \param mac_alg           The algorithm to use for the MAC.
  *                          It must be one of HMAC-SHA-1, HMAC-SHA-256
  *                          or HMAC-SHA-384.
@@ -92,8 +94,8 @@ psa_status_t mbedtls_ct_hmac(mbedtls_svc_key_id_t key,
  *
  * \retval #PSA_SUCCESS on success, meaning that the calculation completed
  *          without error. Wrong padding or a wrong MAC is considered a success.
- * \retval A negative error code if the calculation failed (e.g. due to
- *         an accelerator failure, or because the key is not valid).
+ * \retval A negative error code if the calculation failed (due to
+ *         invalid parameters or to an operational error).
  */
 psa_status_t mbedtls_ct_tls_cbc_unpad_and_verify(
     mbedtls_svc_key_id_t mac_key, psa_algorithm_t mac_alg,

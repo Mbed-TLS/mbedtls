@@ -43,8 +43,7 @@ static int local_err_translation(psa_status_t status)
 }
 #define PSA_TO_MBEDTLS_ERR(status) local_err_translation(status)
 
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
-
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
 
 #if defined(PSA_WANT_ALG_SHA_384)
 #define MAX_HASH_BLOCK_LENGTH PSA_HASH_BLOCK_LENGTH(PSA_ALG_SHA_384)
@@ -174,8 +173,7 @@ cleanup:
 
 #undef MAX_HASH_BLOCK_LENGTH
 
-
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_MAC */
+#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
 
 static uint32_t ssl_get_hs_total_len(mbedtls_ssl_context const *ssl);
 
@@ -565,11 +563,19 @@ static int ssl_parse_inner_plaintext(unsigned char const *content,
  *    2: length_of_DTLSInnerPlaintext
  *
  */
+
+#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
+#define MBEDTLS_SSL_RECORD_AD_IN_LEN (23 + MBEDTLS_SSL_CID_IN_LEN_MAX)
+#define MBEDTLS_SSL_RECORD_AD_OUT_LEN (23 + MBEDTLS_SSL_CID_OUT_LEN_MAX)
+#else
+#define MBEDTLS_SSL_RECORD_AD_IN_LEN 13
+#define MBEDTLS_SSL_RECORD_AD_OUT_LEN 13
+#endif
+
 static void ssl_extract_add_data_from_record(unsigned char *add_data,
                                              size_t *add_data_len,
-                                             mbedtls_record *rec,
-                                             mbedtls_ssl_protocol_version
-                                             tls_version,
+                                             const mbedtls_record *rec,
+                                             mbedtls_ssl_protocol_version tls_version,
                                              size_t taglen)
 {
     /* Several types of ciphers have been defined for use with TLS and DTLS,
@@ -788,14 +794,7 @@ int mbedtls_ssl_encrypt_buf(mbedtls_ssl_context *ssl,
     mbedtls_ssl_mode_t ssl_mode;
     int auth_done = 0;
     unsigned char *data;
-    /* For an explanation of the additional data length see
-     * the description of ssl_extract_add_data_from_record().
-     */
-#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-    unsigned char add_data[23 + MBEDTLS_SSL_CID_OUT_LEN_MAX];
-#else
-    unsigned char add_data[13];
-#endif
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_OUT_LEN];
     size_t add_data_len;
     size_t post_avail;
 
@@ -1267,32 +1266,504 @@ hmac_failed_etm_enabled:
     return 0;
 }
 
+#if defined(MBEDTLS_SSL_HAVE_AEAD)
+static int mbedtls_ssl_decrypt_aead(mbedtls_ssl_context const *ssl,
+                                    const mbedtls_ssl_transform *transform,
+                                    mbedtls_record *rec)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    /*
+     * Extract dynamic part of nonce for AEAD decryption.
+     *
+     * Note: In the case of CCM and GCM in TLS 1.2, the dynamic
+     *       part of the IV is prepended to the ciphertext and
+     *       can be chosen freely - in particular, it need not
+     *       agree with the record sequence number.
+     */
+    size_t dynamic_iv_len = sizeof(rec->ctr);
+    unsigned char *dynamic_iv = NULL;
+    if (ssl_transform_aead_dynamic_iv_is_explicit(transform) == 1) {
+        if (rec->data_len < dynamic_iv_len) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < explicit_iv_len (%zu)",
+                                      rec->data_len,
+                                      dynamic_iv_len));
+            return MBEDTLS_ERR_SSL_INVALID_MAC;
+        }
+
+        dynamic_iv = rec->buf + rec->data_offset;
+        rec->data_offset += dynamic_iv_len;
+        rec->data_len    -= dynamic_iv_len;
+    } else {
+        dynamic_iv = rec->ctr;
+    }
+
+    /* Check that there's space for the authentication tag. */
+    if (rec->data_len < transform->taglen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < taglen (%zu)",
+                                  rec->data_len,
+                                  transform->taglen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+    rec->data_len -= transform->taglen;
+
+    unsigned char *data = rec->buf + rec->data_offset;
+#if defined(MBEDTLS_DEBUG_C)
+    /* Based on the check above, there are transform->taglen bytes
+     * available at tag. */
+    unsigned char *tag = data + rec->data_len;
+#endif /* MBEDTLS_DEBUG_C */
+
+    /*
+     * Prepare nonce from dynamic and static parts.
+     */
+    unsigned char iv[12];
+    ssl_build_record_nonce(iv, sizeof(iv),
+                           transform->iv_dec,
+                           transform->fixed_ivlen,
+                           dynamic_iv,
+                           dynamic_iv_len);
+
+    /*
+     * Build additional data for AEAD encryption.
+     * This depends on the TLS version.
+     */
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len = 0;
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "additional data used for AEAD",
+                          add_data, add_data_len);
+
+    MBEDTLS_SSL_DEBUG_BUF(4, "IV used", iv, transform->ivlen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "TAG used", tag, transform->taglen);
+
+    /*
+     * Decrypt and authenticate
+     */
+    size_t olen;
+    psa_status_t status = psa_aead_decrypt(transform->psa_key_dec,
+                                           transform->psa_alg,
+                                           iv, transform->ivlen,
+                                           add_data, add_data_len,
+                                           data, rec->data_len + transform->taglen,
+                                           data, rec->buf_len - (data - rec->buf),
+                                           &olen);
+
+    if (status != PSA_SUCCESS) {
+        int ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_aead_decrypt", ret);
+        return ret;
+    }
+
+    /* Double-check that AEAD decryption doesn't change content length. */
+    if (olen != rec->data_len) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
+    return 0;
+}
+#endif
+
+#if (defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)) || \
+    defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
+/* Simple MAC verification. Used for null-encryption cipher suites, and
+ * for encrypt-then-MAC (CBC with ETM).
+ *
+ * CBC without EtM needs a different approach because the offset at which
+ * the MAC is checked must not leak through a side channel such as
+ * memory access timings, otherwise it may enable a padding oracle attack.
+ * That is done in mbedtls_ssl_decrypt_verify_plaintext().
+ */
+static int mbedtls_ssl_decrypt_verify_mac(
+    mbedtls_ssl_context const *ssl,
+    const mbedtls_ssl_transform *transform,
+    mbedtls_record *rec)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    unsigned char *data = rec->buf + rec->data_offset;
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
+
+    MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
+
+    if (rec->data_len < transform->maclen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < maclen (%zu)",
+                                  rec->data_len, transform->maclen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+    rec->data_len -= transform->maclen;
+    /* Based on the check above, there are transform->maclen bytes
+     * available at mac. */
+    unsigned char *mac = data + rec->data_len;
+
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len;
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
+
+    /* Calculate expected MAC. */
+    MBEDTLS_SSL_DEBUG_BUF(4, "MAC'd meta-data", add_data,
+                          add_data_len);
+    status = psa_mac_verify_setup(&operation, transform->psa_mac_dec,
+                                  transform->psa_mac_alg);
+    if (status != PSA_SUCCESS) {
+        goto exit;
+    }
+
+    status = psa_mac_update(&operation, add_data, add_data_len);
+    if (status != PSA_SUCCESS) {
+        goto exit;
+    }
+
+    status = psa_mac_update(&operation, data, rec->data_len);
+    if (status != PSA_SUCCESS) {
+        goto exit;
+    }
+
+    /* Compare expected MAC with MAC at the end of the record. */
+    status = psa_mac_verify_finish(&operation, mac, transform->maclen);
+    if (status != PSA_SUCCESS) {
+        goto exit;
+    }
+
+exit:;
+    psa_status_t abort_status = psa_mac_abort(&operation);
+    if (status == PSA_SUCCESS) {
+        status = abort_status;
+    }
+    int ret = PSA_TO_MBEDTLS_ERR(status);
+    if (ret != 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_decrypt_verify_ciphertext", ret);
+    }
+    return ret;
+}
+#endif
+
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
+static int mbedtls_ssl_decrypt_cbc_op(
+    mbedtls_ssl_context const *ssl,
+    mbedtls_ssl_transform *transform,
+    mbedtls_record *rec)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
+    psa_cipher_operation_t cipher_op = PSA_CIPHER_OPERATION_INIT;
+
+    /*
+     * Check length sanity
+     */
+    if (rec->data_len < 2 * transform->ivlen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) < 2 * ivlen (%zu)",
+                                  rec->data_len, transform->ivlen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    /* The IV length is the block cipher's block size.
+     * Check that we have a whole number of blocks.
+     * Thanks to the length check above, we now know that there is
+     * at least one block.
+     */
+    if (rec->data_len % transform->ivlen != 0) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%zu) %% ivlen (%zu) != 0",
+                                  rec->data_len, transform->ivlen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    /* Safe because data_len >= 2 * ivlen. */
+    memcpy(transform->iv_dec, rec->buf + rec->data_offset, transform->ivlen);
+    rec->data_offset += transform->ivlen;
+    rec->data_len -= transform->ivlen;
+
+    /* data points to the start of the ciphertext, IV not included */
+    unsigned char *data = rec->buf + rec->data_offset;
+
+    /* We still have data_len % ivlen == 0 and data_len >= ivlen here. */
+
+    status = psa_cipher_decrypt_setup(&cipher_op,
+                                      transform->psa_key_dec, transform->psa_alg);
+
+    if (status != PSA_SUCCESS) {
+        int ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_decrypt_setup", ret);
+        return ret;
+    }
+
+    status = psa_cipher_set_iv(&cipher_op, transform->iv_dec, transform->ivlen);
+
+    if (status != PSA_SUCCESS) {
+        int ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_set_iv", ret);
+        return ret;
+    }
+
+    size_t olen;
+    status = psa_cipher_update(&cipher_op,
+                               data, rec->data_len,
+                               data, rec->data_len, &olen);
+
+    if (status != PSA_SUCCESS) {
+        int ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_update", ret);
+        return ret;
+    }
+
+    size_t part_len;
+    status = psa_cipher_finish(&cipher_op,
+                               data + olen, rec->data_len - olen,
+                               &part_len);
+
+    if (status != PSA_SUCCESS) {
+        int ret = PSA_TO_MBEDTLS_ERR(status);
+        MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_finish", ret);
+        return ret;
+    }
+
+    olen += part_len;
+
+    /* Double-check that length hasn't changed during decryption. */
+    if (rec->data_len != olen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
+        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+    }
+
+    return 0;
+}
+
+/* Parse the TLS CBC padding from the record, in constant time.
+ *
+ * Note that when this function returns MBEDTLS_ERR_SSL_INVALID_MAC,
+ * `rec->data_len` is sensitive: revealing it may help a padding oracle
+ * attack.
+ */
+static int mbedtls_ssl_decrypt_cbc_unpad_and_verify(
+    mbedtls_ssl_context const *ssl,
+    const mbedtls_ssl_transform *transform,
+    mbedtls_record *rec)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    const unsigned char *const data = rec->buf + rec->data_offset;
+
+    /* Check that there is room for the MAC plus the padding length byte. */
+    if (rec->data_len < transform->maclen + 1) {
+        MBEDTLS_SSL_DEBUG_MSG(1,
+                              ("Record too short for MAC: %zu < %zu + 1",
+                               rec->data_len, transform->maclen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    size_t padlen = data[rec->data_len - 1];
+
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+    if (rec->data_len < transform->maclen + padlen + 1) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("data_len (%zu) < maclen (%zu) + padlen (%zu)",
+                                  rec->data_len,
+                                  transform->maclen,
+                                  padlen + 1));
+    }
+#endif
+    mbedtls_ct_condition_t correct = mbedtls_ct_uint_ge(
+        rec->data_len,
+        transform->maclen + padlen + 1);
+    padlen  = mbedtls_ct_size_if_else_0(correct, padlen);
+
+    /* At this point:
+     * - If correct is true, then we have checked that
+     *   data_len >= maclen + padlen + 1 (initial value of correct).
+     * - If correct is false, then padlen = 0 and we have checked that
+     *   data_len >= maclen + 1 (first length check above).
+     * Thus data_len >= maclen + padlen + 1 in all cases.
+     */
+
+    padlen++;
+
+    /* Now data_len >= maclen + padlen. */
+
+    /* The padding check involves a series of up to 256
+     * consecutive memory reads at the end of the record
+     * plaintext buffer. In order to hide the length and
+     * validity of the padding, always perform exactly
+     * `min(256,plaintext_len)` reads (but take into account
+     * only the last `padlen` bytes for the padding check). */
+    size_t pad_count = 0;
+    volatile const unsigned char * const check = data;
+
+    /* Index of first padding byte; it has been ensured above
+     * that the subtraction is safe. */
+    size_t const padding_idx = rec->data_len - padlen;
+    size_t const num_checks = rec->data_len <= 256 ? rec->data_len : 256;
+    size_t const start_idx = rec->data_len - num_checks;
+    size_t idx;
+
+    for (idx = start_idx; idx < rec->data_len; idx++) {
+        /* pad_count += (idx >= padding_idx) &&
+         *              (check[idx] == padlen - 1);
+         */
+        const mbedtls_ct_condition_t a = mbedtls_ct_uint_ge(idx, padding_idx);
+        size_t increment = mbedtls_ct_size_if_else_0(a, 1);
+        const mbedtls_ct_condition_t b = mbedtls_ct_uint_eq(check[idx], padlen - 1);
+        increment = mbedtls_ct_size_if_else_0(b, increment);
+        pad_count += increment;
+    }
+    correct = mbedtls_ct_bool_and(mbedtls_ct_uint_eq(pad_count, padlen), correct);
+
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+    if (padlen > 0 && correct == MBEDTLS_CT_FALSE) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("bad padding byte detected"));
+    }
+#endif
+    padlen = mbedtls_ct_size_if_else_0(correct, padlen);
+
+    /* Before the last assignment to padlen, we had
+     * data_len >= maclen + padlen + 1. Now padlen may have shrunk to 0.
+     * Whether it changed or not, we still have
+     * data_len >= maclen + padlen + 1. */
+
+    /* Update rec->data_len to the length of the payload now
+     * for the sake of ssl_extract_add_data_from_record().
+     * Note that for CBC, the value is sensitive until we have determined
+     * that the MAC is correct, and must not leak if the padding or MAC
+     * is incorrect. */
+    rec->data_len -= padlen;
+    rec->data_len -= transform->maclen;
+
+    unsigned char add_data[MBEDTLS_SSL_RECORD_AD_IN_LEN];
+    size_t add_data_len;
+    ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
+                                     transform->tls_version,
+                                     transform->taglen);
+
+    /* No early return allowed beyond this point, since we
+     * must wipe mac_expect and mac_peer. */
+    unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
+    unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
+
+    /*
+     * The next two sizes are the minimum and maximum values of
+     * data_len over all padlen values.
+     *
+     * They're independent of padlen, since we previously did
+     * data_len -= padlen.
+     *
+     * Note that max_len + maclen is never more than the buffer
+     * length, as we previously did data_len -= maclen too.
+     */
+    const size_t max_len = rec->data_len + padlen;
+    const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
+
+    int ret = mbedtls_ct_hmac(transform->psa_mac_dec,
+                              transform->psa_mac_alg,
+                              add_data, add_data_len,
+                              data, rec->data_len, min_len, max_len,
+                              mac_expect);
+    if (ret != 0) {
+        MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
+        goto exit;
+    }
+
+    mbedtls_ct_memcpy_offset(mac_peer, data,
+                             rec->data_len,
+                             min_len, max_len,
+                             transform->maclen);
+
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+    MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
+    MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
+#endif
+
+    if (mbedtls_ct_memcmp(mac_peer, mac_expect,
+                          transform->maclen) != 0) {
+#if defined(MBEDTLS_SSL_DEBUG_ALL)
+        MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
+#endif
+        correct = MBEDTLS_CT_FALSE;
+    }
+
+    /* Finally check the correct flag. We only leak this single
+     * boolean result. If something was wrong, we don't leak what
+     * or where. */
+    if (correct == MBEDTLS_CT_FALSE) {
+        ret = MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+exit:
+    mbedtls_platform_zeroize(mac_peer, transform->maclen);
+    mbedtls_platform_zeroize(mac_expect, transform->maclen);
+    return ret;
+}
+#endif
+
+#if (defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC))
+/* Naive CBC unpadding. This must only be used if the input has passed
+ * a MAC verification, i.e. only with encrypt-then-MAC.
+ *
+ * We signal "invalid MAC" on bad padding, so that it results in a
+ * bad_record_mac alert. Although it would be ok for security to use
+ * a different alert, RFC 7366 does not mention alerts, so the
+ * provision on alerts in RFC 5246 §7.2 applies.
+ */
+static int mbedtls_ssl_decrypt_cbc_naive_unpad(
+    mbedtls_ssl_context const *ssl,
+    const mbedtls_record *rec,
+    size_t *p_padlen)
+{
+#if !defined(MBEDTLS_DEBUG_C)
+    (void) ssl;                 /* only used for debug */
+#endif
+
+    const unsigned char *const data = rec->buf + rec->data_offset;
+
+    if (rec->data_len == 0) {
+        /* This shouldn't happen because mbedtls_ssl_decrypt_cbc_op()
+         * insists on having at least one block. But check here for
+         * robustness. */
+        MBEDTLS_SSL_DEBUG_MSG(1, ("Empty plaintext found when expected to peel off the padding"));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    /* padlen = number of padding bytes, excluding the padlen byte itself */
+    size_t padlen = data[rec->data_len - 1];
+
+    if (rec->data_len - 1 < padlen) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("%zu bytes available but padlen=%zu",
+                                  rec->data_len, padlen));
+        return MBEDTLS_ERR_SSL_INVALID_MAC;
+    }
+
+    const unsigned char *const padding = data + rec->data_len - 1 - padlen;
+    for (size_t i = 0; i < padlen; i++) {
+        if (padding[i] != padlen) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("Wrong padding byte at offset %zu: 0x%02x != 0x%02zu",
+                                      i, padding[i], padlen));
+            return MBEDTLS_ERR_SSL_INVALID_MAC;
+        }
+    }
+
+    /* *p_padlen = number of padding bytes to strip, including the padlen
+     * byte itself */
+    *p_padlen = padlen + 1;
+    return 0;
+}
+#endif
+
 int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
                             mbedtls_ssl_transform *transform,
                             mbedtls_record *rec)
 {
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) || defined(MBEDTLS_SSL_HAVE_AEAD)
-    size_t olen;
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC || MBEDTLS_SSL_HAVE_AEAD */
-    mbedtls_ssl_mode_t ssl_mode;
-    int ret;
-
-    int auth_done = 0;
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
-    size_t padlen = 0;
-    mbedtls_ct_condition_t correct = MBEDTLS_CT_TRUE;
-#endif
-    unsigned char *data;
-    /* For an explanation of the additional data length see
-     * the description of ssl_extract_add_data_from_record().
-     */
-#if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
-    unsigned char add_data[23 + MBEDTLS_SSL_CID_IN_LEN_MAX];
-#else
-    unsigned char add_data[13];
-#endif
-    size_t add_data_len;
-
 #if !defined(MBEDTLS_DEBUG_C)
     ssl = NULL; /* make sure we don't use it except for debug */
     ((void) ssl);
@@ -1307,8 +1778,7 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
         return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
-    data = rec->buf + rec->data_offset;
-    ssl_mode = mbedtls_ssl_get_mode_from_transform(transform);
+    mbedtls_ssl_mode_t ssl_mode = mbedtls_ssl_get_mode_from_transform(transform);
 
 #if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
     /*
@@ -1320,497 +1790,111 @@ int mbedtls_ssl_decrypt_buf(mbedtls_ssl_context const *ssl,
     }
 #endif /* MBEDTLS_SSL_DTLS_CONNECTION_ID */
 
+    switch (ssl_mode) {
 #if defined(MBEDTLS_SSL_SOME_SUITES_USE_STREAM)
-    if (ssl_mode == MBEDTLS_SSL_MODE_STREAM) {
-        if (rec->data_len < transform->maclen) {
-            MBEDTLS_SSL_DEBUG_MSG(1,
-                                  ("Record too short for MAC:"
-                                   " %" MBEDTLS_PRINTF_SIZET " < %" MBEDTLS_PRINTF_SIZET,
-                                   rec->data_len, transform->maclen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-
-        /* The only supported stream cipher is "NULL",
-         * so there's no encryption to do here.*/
-    } else
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_STREAM */
-#if defined(MBEDTLS_SSL_HAVE_AEAD)
-    if (ssl_mode == MBEDTLS_SSL_MODE_AEAD) {
-        unsigned char iv[12];
-        unsigned char *dynamic_iv;
-        size_t dynamic_iv_len;
-        psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
-
-        /*
-         * Extract dynamic part of nonce for AEAD decryption.
-         *
-         * Note: In the case of CCM and GCM in TLS 1.2, the dynamic
-         *       part of the IV is prepended to the ciphertext and
-         *       can be chosen freely - in particular, it need not
-         *       agree with the record sequence number.
+        /* Since Mbed TLS 3.0, this is only the null cipher
+         * (not encrypted, but authenticated with a MAC).
+         * Only applies up to TLS 1.2.
          */
-        dynamic_iv_len = sizeof(rec->ctr);
-        if (ssl_transform_aead_dynamic_iv_is_explicit(transform) == 1) {
-            if (rec->data_len < dynamic_iv_len) {
-                MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                          " ) < explicit_iv_len (%" MBEDTLS_PRINTF_SIZET ") ",
-                                          rec->data_len,
-                                          dynamic_iv_len));
-                return MBEDTLS_ERR_SSL_INVALID_MAC;
-            }
-            dynamic_iv = data;
-
-            data += dynamic_iv_len;
-            rec->data_offset += dynamic_iv_len;
-            rec->data_len    -= dynamic_iv_len;
-        } else {
-            dynamic_iv = rec->ctr;
-        }
-
-        /* Check that there's space for the authentication tag. */
-        if (rec->data_len < transform->taglen) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") < taglen (%" MBEDTLS_PRINTF_SIZET ") ",
-                                      rec->data_len,
-                                      transform->taglen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-        rec->data_len -= transform->taglen;
-
-        /*
-         * Prepare nonce from dynamic and static parts.
-         */
-        ssl_build_record_nonce(iv, sizeof(iv),
-                               transform->iv_dec,
-                               transform->fixed_ivlen,
-                               dynamic_iv,
-                               dynamic_iv_len);
-
-        /*
-         * Build additional data for AEAD encryption.
-         * This depends on the TLS version.
-         */
-        ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                         transform->tls_version,
-                                         transform->taglen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "additional data used for AEAD",
-                              add_data, add_data_len);
-
-        /* Because of the check above, we know that there are
-         * explicit_iv_len Bytes preceding data, and taglen
-         * bytes following data + data_len. This justifies
-         * the debug message and the invocation of
-         * mbedtls_cipher_auth_decrypt_ext() below. */
-
-        MBEDTLS_SSL_DEBUG_BUF(4, "IV used", iv, transform->ivlen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "TAG used", data + rec->data_len,
-                              transform->taglen);
-
-        /*
-         * Decrypt and authenticate
-         */
-        status = psa_aead_decrypt(transform->psa_key_dec,
-                                  transform->psa_alg,
-                                  iv, transform->ivlen,
-                                  add_data, add_data_len,
-                                  data, rec->data_len + transform->taglen,
-                                  data, rec->buf_len - (data - rec->buf),
-                                  &olen);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_aead_decrypt", ret);
-            return ret;
-        }
-
-        auth_done++;
-
-        /* Double-check that AEAD decryption doesn't change content length. */
-        if (olen != rec->data_len) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-        }
-    } else
-#endif /* MBEDTLS_SSL_HAVE_AEAD */
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
-    if (ssl_mode == MBEDTLS_SSL_MODE_CBC ||
-        ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-        size_t minlen = 0;
-        psa_status_t status = PSA_ERROR_CORRUPTION_DETECTED;
-        size_t part_len;
-        psa_cipher_operation_t cipher_op = PSA_CIPHER_OPERATION_INIT;
-
-        /*
-         * Check immediate ciphertext sanity
-         */
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /* The ciphertext is prefixed with the CBC IV. */
-        minlen += transform->ivlen;
-#endif
-
-        /* Size considerations:
-         *
-         * - The CBC cipher text must not be empty and hence
-         *   at least of size transform->ivlen.
-         *
-         * Together with the potential IV-prefix, this explains
-         * the first of the two checks below.
-         *
-         * - The record must contain a MAC, either in plain or
-         *   encrypted, depending on whether Encrypt-then-MAC
-         *   is used or not.
-         *   - If it is, the message contains the IV-prefix,
-         *     the CBC ciphertext, and the MAC.
-         *   - If it is not, the padded plaintext, and hence
-         *     the CBC ciphertext, has at least length maclen + 1
-         *     because there is at least the padding length byte.
-         *
-         * As the CBC ciphertext is not empty, both cases give the
-         * lower bound minlen + maclen + 1 on the record size, which
-         * we test for in the second check below.
-         */
-        if (rec->data_len < minlen + transform->ivlen ||
-            rec->data_len < minlen + transform->maclen + 1) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") < max( ivlen(%" MBEDTLS_PRINTF_SIZET
-                                      "), maclen (%" MBEDTLS_PRINTF_SIZET ") "
-                                                                          "+ 1 ) ( + expl IV )",
-                                      rec->data_len,
-                                      transform->ivlen,
-                                      transform->maclen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-
-        /*
-         * Authenticate before decrypt if enabled
-         */
-#if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
-        if (ssl_mode == MBEDTLS_SSL_MODE_CBC_ETM) {
-            psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
-
-            MBEDTLS_SSL_DEBUG_MSG(3, ("using encrypt then mac"));
-
-            /* Update data_len in tandem with add_data.
-             *
-             * The subtraction is safe because of the previous check
-             * data_len >= minlen + maclen + 1.
-             *
-             * Afterwards, we know that data + data_len is followed by at
-             * least maclen Bytes, which justifies the call to
-             * mbedtls_ct_memcmp() below.
-             *
-             * Further, we still know that data_len > minlen */
-            rec->data_len -= transform->maclen;
-            ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                             transform->tls_version,
-                                             transform->taglen);
-
-            /* Calculate expected MAC. */
-            MBEDTLS_SSL_DEBUG_BUF(4, "MAC'd meta-data", add_data,
-                                  add_data_len);
-            status = psa_mac_verify_setup(&operation, transform->psa_mac_dec,
-                                          transform->psa_mac_alg);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-
-            status = psa_mac_update(&operation, add_data, add_data_len);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-
-            status = psa_mac_update(&operation, data, rec->data_len);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-
-            /* Compare expected MAC with MAC at the end of the record. */
-            status = psa_mac_verify_finish(&operation, data + rec->data_len,
-                                           transform->maclen);
-            if (status != PSA_SUCCESS) {
-                goto hmac_failed_etm_enabled;
-            }
-            auth_done++;
-
-hmac_failed_etm_enabled:
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            status = psa_mac_abort(&operation);
-            if (ret == 0 && status != PSA_SUCCESS) {
-                ret = PSA_TO_MBEDTLS_ERR(status);
-            }
+        case MBEDTLS_SSL_MODE_STREAM:
+        {
+            int ret = mbedtls_ssl_decrypt_verify_mac(ssl, transform, rec);
             if (ret != 0) {
-                if (ret != MBEDTLS_ERR_SSL_INVALID_MAC) {
-                    MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_hmac_xxx", ret);
-                }
                 return ret;
             }
+            break;
         }
-#endif /* MBEDTLS_SSL_ENCRYPT_THEN_MAC */
+#endif
 
-        /*
-         * Check length sanity
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC)
+        /* Old-school CBC, with a MAC behind the padding.
+         * Unpadding and MAC verification have to be done very carefully
+         * to avoid a padding oracle attack. In particular, do not leak
+         * the correctness or amount of padding until the MAC has been
+         * verified, and don't leak it at all if the MAC doesn't match.
+         * This includes leakage through timing, so a big part of the
+         * processing needs to be constant-time.
+         * Only applies up to TLS 1.2.
          */
-
-        /* We know from above that data_len > minlen >= 0,
-         * so the following check in particular implies that
-         * data_len >= minlen + ivlen ( = minlen or 2 * minlen ). */
-        if (rec->data_len % transform->ivlen != 0) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                      ") %% ivlen (%" MBEDTLS_PRINTF_SIZET ") != 0",
-                                      rec->data_len, transform->ivlen));
-            return MBEDTLS_ERR_SSL_INVALID_MAC;
-        }
-
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /*
-         * Initialize for prepended IV for block cipher in TLS v1.2
-         */
-        /* Safe because data_len >= minlen + ivlen = 2 * ivlen. */
-        memcpy(transform->iv_dec, data, transform->ivlen);
-
-        data += transform->ivlen;
-        rec->data_offset += transform->ivlen;
-        rec->data_len -= transform->ivlen;
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
-        /* We still have data_len % ivlen == 0 and data_len >= ivlen here. */
-
-        status = psa_cipher_decrypt_setup(&cipher_op,
-                                          transform->psa_key_dec, transform->psa_alg);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_decrypt_setup", ret);
-            return ret;
-        }
-
-        status = psa_cipher_set_iv(&cipher_op, transform->iv_dec, transform->ivlen);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_set_iv", ret);
-            return ret;
-        }
-
-        status = psa_cipher_update(&cipher_op,
-                                   data, rec->data_len,
-                                   data, rec->data_len, &olen);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_update", ret);
-            return ret;
-        }
-
-        status = psa_cipher_finish(&cipher_op,
-                                   data + olen, rec->data_len - olen,
-                                   &part_len);
-
-        if (status != PSA_SUCCESS) {
-            ret = PSA_TO_MBEDTLS_ERR(status);
-            MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_finish", ret);
-            return ret;
-        }
-
-        olen += part_len;
-
-        /* Double-check that length hasn't changed during decryption. */
-        if (rec->data_len != olen) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-        }
-
-        /* Safe since data_len >= minlen + maclen + 1, so after having
-         * subtracted at most minlen and maclen up to this point,
-         * data_len > 0 (because of data_len % ivlen == 0, it's actually
-         * >= ivlen ). */
-        padlen = data[rec->data_len - 1];
-
-        if (auth_done == 1) {
-            const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
-                rec->data_len,
-                padlen + 1);
-            correct = mbedtls_ct_bool_and(ge, correct);
-            padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
-        } else {
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-            if (rec->data_len < transform->maclen + padlen + 1) {
-                MBEDTLS_SSL_DEBUG_MSG(1, ("msglen (%" MBEDTLS_PRINTF_SIZET
-                                          ") < maclen (%" MBEDTLS_PRINTF_SIZET
-                                          ") + padlen (%" MBEDTLS_PRINTF_SIZET ")",
-                                          rec->data_len,
-                                          transform->maclen,
-                                          padlen + 1));
+        case MBEDTLS_SSL_MODE_CBC:
+        {
+            /* Decrypt the CBC outer layer. */
+            int ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
             }
-#endif
-            const mbedtls_ct_condition_t ge = mbedtls_ct_uint_ge(
-                rec->data_len,
-                transform->maclen + padlen + 1);
-            correct = mbedtls_ct_bool_and(ge, correct);
-            padlen  = mbedtls_ct_size_if_else_0(ge, padlen);
-        }
-
-        padlen++;
-
-        /* Regardless of the validity of the padding,
-         * we have data_len >= padlen here. */
-
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /* The padding check involves a series of up to 256
-         * consecutive memory reads at the end of the record
-         * plaintext buffer. In order to hide the length and
-         * validity of the padding, always perform exactly
-         * `min(256,plaintext_len)` reads (but take into account
-         * only the last `padlen` bytes for the padding check). */
-        size_t pad_count = 0;
-        volatile unsigned char * const check = data;
-
-        /* Index of first padding byte; it has been ensured above
-         * that the subtraction is safe. */
-        size_t const padding_idx = rec->data_len - padlen;
-        size_t const num_checks = rec->data_len <= 256 ? rec->data_len : 256;
-        size_t const start_idx = rec->data_len - num_checks;
-        size_t idx;
-
-        for (idx = start_idx; idx < rec->data_len; idx++) {
-            /* pad_count += (idx >= padding_idx) &&
-             *              (check[idx] == padlen - 1);
-             */
-            const mbedtls_ct_condition_t a = mbedtls_ct_uint_ge(idx, padding_idx);
-            size_t increment = mbedtls_ct_size_if_else_0(a, 1);
-            const mbedtls_ct_condition_t b = mbedtls_ct_uint_eq(check[idx], padlen - 1);
-            increment = mbedtls_ct_size_if_else_0(b, increment);
-            pad_count += increment;
-        }
-        correct = mbedtls_ct_bool_and(mbedtls_ct_uint_eq(pad_count, padlen), correct);
 
 #if defined(MBEDTLS_SSL_DEBUG_ALL)
-        if (padlen > 0 && correct == MBEDTLS_CT_FALSE) {
-            MBEDTLS_SSL_DEBUG_MSG(1, ("bad padding byte detected"));
+            MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption (including padding)",
+                                  rec->buf + rec->data_offset, rec->data_len);
+#endif
+
+            /* Strip off the padding and verify the MAC of the payload.
+             * Make sure not to leak the amount or the correctness of padding
+             * through outputs or timing, since this would feed an
+             * oracle attack. See RFC 4346 and its CBCTIME reference.
+             * Since the MAC is before the padding and we mustn't leak
+             * where the padding is through memory access timings, the
+             * MAC verification is also complicated. */
+            ret = mbedtls_ssl_decrypt_cbc_unpad_and_verify(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            break;
         }
 #endif
-        padlen = mbedtls_ct_size_if_else_0(correct, padlen);
 
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
-        /* If the padding was found to be invalid, padlen == 0
-         * and the subtraction is safe. If the padding was found valid,
-         * padlen hasn't been changed and the previous assertion
-         * data_len >= padlen still holds. */
-        rec->data_len -= padlen;
-    } else
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_CBC */
-    {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
-    }
-
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-    MBEDTLS_SSL_DEBUG_BUF(4, "raw buffer after decryption",
-                          data, rec->data_len);
-#endif
-
-    /*
-     * Authenticate if not done yet.
-     * Compute the MAC regardless of the padding result (RFC4346, CBCTIME).
-     */
-#if defined(MBEDTLS_SSL_SOME_SUITES_USE_MAC)
-    if (auth_done == 0) {
-        unsigned char mac_expect[MBEDTLS_SSL_MAC_ADD] = { 0 };
-        unsigned char mac_peer[MBEDTLS_SSL_MAC_ADD] = { 0 };
-
-        /* For CBC+MAC, If the initial value of padlen was such that
-         * data_len < maclen + padlen + 1, then padlen
-         * got reset to 1, and the initial check
-         * data_len >= minlen + maclen + 1
-         * guarantees that at this point we still
-         * have at least data_len >= maclen.
-         *
-         * If the initial value of padlen was such that
-         * data_len >= maclen + padlen + 1, then we have
-         * subtracted either padlen + 1 (if the padding was correct)
-         * or 0 (if the padding was incorrect) since then,
-         * hence data_len >= maclen in any case.
-         *
-         * For stream ciphers, we checked above that
-         * data_len >= maclen.
+#if defined(MBEDTLS_SSL_SOME_SUITES_USE_CBC) && \
+    defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
+        /* CBC with endcrypt-then-MAC. No particular constant-time
+         * precautions are necessary.
+         * Only applies up to TLS 1.2.
          */
-        rec->data_len -= transform->maclen;
-        ssl_extract_add_data_from_record(add_data, &add_data_len, rec,
-                                         transform->tls_version,
-                                         transform->taglen);
+        case MBEDTLS_SSL_MODE_CBC_ETM:
+        {
+            int ret = mbedtls_ssl_decrypt_verify_mac(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            ret = mbedtls_ssl_decrypt_cbc_op(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            size_t padlen = 0;
+            ret = mbedtls_ssl_decrypt_cbc_naive_unpad(ssl, rec, &padlen);
+            if (ret != 0) {
+                return ret;
+            }
+            rec->data_len -= padlen;
+            break;
+        }
+#endif
 
-#if defined(MBEDTLS_SSL_PROTO_TLS1_2)
-        /*
-         * The next two sizes are the minimum and maximum values of
-         * data_len over all padlen values.
-         *
-         * They're independent of padlen, since we previously did
-         * data_len -= padlen.
-         *
-         * Note that max_len + maclen is never more than the buffer
-         * length, as we previously did in_msglen -= maclen too.
+#if defined(MBEDTLS_SSL_HAVE_AEAD)
+        /* The modern way.
+         * The only way since TLS 1.3.
          */
-        const size_t max_len = rec->data_len + padlen;
-        const size_t min_len = (max_len > 256) ? max_len - 256 : 0;
-
-        ret = mbedtls_ct_hmac(transform->psa_mac_dec,
-                              transform->psa_mac_alg,
-                              add_data, add_data_len,
-                              data, rec->data_len, min_len, max_len,
-                              mac_expect);
-        if (ret != 0) {
-            MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ct_hmac", ret);
-            goto hmac_failed_etm_disabled;
+        case MBEDTLS_SSL_MODE_AEAD:
+        {
+            int ret = mbedtls_ssl_decrypt_aead(ssl, transform, rec);
+            if (ret != 0) {
+                return ret;
+            }
+            break;
         }
-
-        mbedtls_ct_memcpy_offset(mac_peer, data,
-                                 rec->data_len,
-                                 min_len, max_len,
-                                 transform->maclen);
-#endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
-
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-        MBEDTLS_SSL_DEBUG_BUF(4, "expected mac", mac_expect, transform->maclen);
-        MBEDTLS_SSL_DEBUG_BUF(4, "message  mac", mac_peer, transform->maclen);
 #endif
 
-        if (mbedtls_ct_memcmp(mac_peer, mac_expect,
-                              transform->maclen) != 0) {
-#if defined(MBEDTLS_SSL_DEBUG_ALL)
-            MBEDTLS_SSL_DEBUG_MSG(1, ("message mac does not match"));
-#endif
-            correct = MBEDTLS_CT_FALSE;
-        }
-        auth_done++;
-
-hmac_failed_etm_disabled:
-        mbedtls_platform_zeroize(mac_peer, transform->maclen);
-        mbedtls_platform_zeroize(mac_expect, transform->maclen);
-        if (ret != 0) {
-            return ret;
-        }
-    }
-
-    /*
-     * Finally check the correct flag
-     */
-    if (correct == MBEDTLS_CT_FALSE) {
-        return MBEDTLS_ERR_SSL_INVALID_MAC;
-    }
-#endif /* MBEDTLS_SSL_SOME_SUITES_USE_MAC */
-
-    /* Make extra sure authentication was performed, exactly once */
-    if (auth_done != 1) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("should never happen"));
-        return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
+        default:
+            MBEDTLS_SSL_DEBUG_MSG(1, ("Unsupported mode in mbedtls_ssl_decrypt_buf"));
+            return MBEDTLS_ERR_SSL_INTERNAL_ERROR;
     }
 
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3)
     if (transform->tls_version == MBEDTLS_SSL_VERSION_TLS1_3) {
         /* Remove inner padding and infer true content type. */
-        ret = ssl_parse_inner_plaintext(data, &rec->data_len,
-                                        &rec->type);
+        int ret = ssl_parse_inner_plaintext(rec->buf + rec->data_offset,
+                                            &rec->data_len,
+                                            &rec->type);
 
         if (ret != 0) {
             return MBEDTLS_ERR_SSL_INVALID_RECORD;
@@ -1820,8 +1904,9 @@ hmac_failed_etm_disabled:
 
 #if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
     if (rec->cid_len != 0) {
-        ret = ssl_parse_inner_plaintext(data, &rec->data_len,
-                                        &rec->type);
+        int ret = ssl_parse_inner_plaintext(rec->buf + rec->data_offset,
+                                            &rec->data_len,
+                                            &rec->type);
         if (ret != 0) {
             return MBEDTLS_ERR_SSL_INVALID_RECORD;
         }
@@ -1832,10 +1917,6 @@ hmac_failed_etm_disabled:
 
     return 0;
 }
-
-#undef MAC_NONE
-#undef MAC_PLAINTEXT
-#undef MAC_CIPHERTEXT
 
 /*
  * Fill the input message buffer by appending data to it.

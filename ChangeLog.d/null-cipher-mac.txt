@@ -1,0 +1,3 @@
+Changes
+   * Null cipher suites now do a standard MAC verification instead of the
+     slower variant needed for classic CBC. Fixes #7588.

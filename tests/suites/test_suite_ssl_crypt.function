@@ -744,7 +744,7 @@ void ssl_decrypt_null(int hash_id, int plaintext_length)
 
     /* Shorter input buffer. Either the MAC will be wrong, or there isn't
      * enough room for a MAC. */
-    for (size_t n = 1; n < rec.buf_len; n++) {
+    for (size_t n = 1; n < rec_good.buf_len; n++) {
         mbedtls_test_set_step(2000 + n);
         rec = rec_good;
         TEST_CALLOC(buf, n);

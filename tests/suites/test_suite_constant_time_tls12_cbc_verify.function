@@ -4,9 +4,145 @@
 #include <constant_time_tls12_cbc_verify.h>
 
 #include <test/constant_flow.h>
+
+/* Run mbedtls_ct_tls_cbc_unpad_and_verify(), expecting a successful
+ * calculation.
+ * Pass expected_payload_length = -1 if the input is not correct.
+ */
+static int check_verify(
+    mbedtls_svc_key_id_t key, psa_algorithm_t mac_alg,
+    const unsigned char *prefix, size_t prefix_length,
+    const unsigned char *data, size_t data_length,
+    int expected_payload_length)
+{
+    unsigned correct = 42;
+    TEST_CF_SECRET(&correct, sizeof(correct));
+    size_t reported_payload_length = SIZE_MAX;
+    TEST_CF_SECRET(&reported_payload_length, sizeof(reported_payload_length));
+    TEST_CF_SECRET(data, data_length);
+
+    PSA_ASSERT(mbedtls_ct_tls_cbc_unpad_and_verify(
+                   key, mac_alg, prefix, prefix_length, data, data_length,
+                   &correct, &reported_payload_length));
+
+    if (expected_payload_length >= 0) {
+        TEST_EQUAL(correct, (unsigned) -1);
+        TEST_EQUAL(reported_payload_length, expected_payload_length);
+    } else {
+        TEST_EQUAL(correct, 0);
+    }
+
+    return 1;
+
+exit:
+    return 0;
+}
 /* END_HEADER */
 
-/* BEGIN_CASE depends_on:MBEDTLS_SSL_SOME_SUITES_USE_TLS_CBC:MBEDTLS_TEST_HOOKS */
+/* BEGIN_DEPENDENCIES
+ * depends_on:MBEDTLS_SSL_SOME_SUITES_USE_TLS_CBC
+ * END_DEPENDENCIES
+ */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify(int hash_alg_arg,
+                          int prefix_length_arg,
+                          int payload_length_arg,
+                          int padlen_arg)
+{
+    /* Parameters used in TLS:
+     * - hash_alg: MD5, SHA1, SHA256, SHA384.
+     * - prefix_length: add_data_len - 2 where add_data_len is the.
+     *   add_data_len=13 in TLS. add_data_len=23+cid_len with CID.
+     * - payload_length: limited to 2^14 + change.
+     * - padlen: any value from 0 to 255 is valid, but
+     *   payload_length + mac_length + padlen is a multiple of the
+     *   cipher block size (which is always 16 nowadays).
+     */
+
+    psa_algorithm_t const hash_alg = hash_alg_arg;
+    size_t const prefix_length = prefix_length_arg;
+    size_t const payload_length = payload_length_arg;
+    unsigned char const padlen = padlen_arg;
+
+    psa_algorithm_t const mac_alg = PSA_ALG_HMAC(hash_alg);
+    size_t const mac_length = PSA_HASH_LENGTH(hash_alg);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    size_t const key_length = mac_length;
+    mbedtls_svc_key_id_t key_ref = MBEDTLS_SVC_KEY_ID_INIT;
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    psa_mac_operation_t operation = PSA_MAC_OPERATION_INIT;
+    unsigned char mac[PSA_HASH_MAX_SIZE];
+    unsigned char *key_buf = NULL;
+    unsigned char *prefix = NULL;
+    unsigned char *data = NULL;
+
+    PSA_INIT();
+
+    /* Sanity checks */
+    TEST_LE_S(0, padlen_arg);
+    TEST_LE_U(padlen_arg, 255);
+    TEST_LE_U(payload_length + mac_length + padlen, 65535);
+
+    TEST_CALLOC(prefix, prefix_length);
+    for (size_t i = 0; i < prefix_length; i++) {
+        prefix[i] = (unsigned char) ('A' + i);
+    }
+    TEST_CF_SECRET(prefix, prefix_length);
+    size_t const data_length = payload_length + mac_length + padlen + 1;
+    TEST_CALLOC(data, data_length);
+    for (size_t i = 0; i < payload_length; i++) {
+        data[i] = (unsigned char) ('a' + i);
+    }
+
+    /* Use a constant key for ease of debugging */
+    TEST_CALLOC(key_buf, key_length);
+    memset(key_buf, 'K', key_length);
+    TEST_CF_SECRET(key_buf, key_length);
+    /* The only policy requirement on the key is to be exportable.
+     * The SIGN_MESSAGE usage is likely, but not actually required. */
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    PSA_ASSERT(psa_import_key(&attributes, key_buf, key_length, &key));
+
+    /* Calculate the reference MAC using standard functions. */
+    unsigned char length_bytes[2] = {
+        (unsigned char) (payload_length >> 8),
+        (unsigned char) payload_length,
+    };
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, mac_alg);
+    PSA_ASSERT(psa_import_key(&attributes, key_buf, key_length, &key_ref));
+    PSA_ASSERT(psa_mac_sign_setup(&operation, key_ref, mac_alg));
+    PSA_ASSERT(psa_mac_update(&operation, prefix, prefix_length));
+    PSA_ASSERT(psa_mac_update(&operation, length_bytes,
+                              sizeof(length_bytes)));
+    PSA_ASSERT(psa_mac_update(&operation, data, payload_length));
+    size_t mac_out_len;
+    PSA_ASSERT(psa_mac_sign_finish(&operation, mac, sizeof(mac), &mac_out_len));
+    TEST_EQUAL(mac_out_len, mac_length);
+
+    /* Valid payload, MAC and padding. */
+    memcpy(data + payload_length, mac, mac_length);
+    unsigned char *const padding = data + payload_length + mac_length;
+    memset(padding, padlen, padlen + 1);
+    if (!check_verify(key, mac_alg, prefix, prefix_length,
+                      data, data_length, payload_length)) {
+        goto exit;
+    }
+
+exit:
+    psa_mac_abort(&operation);
+    psa_destroy_key(key);
+    psa_destroy_key(key_ref);
+    mbedtls_free(key_buf);
+    mbedtls_free(prefix);
+    mbedtls_free(data);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_TEST_HOOKS */
 void ssl_cf_hmac(int hash)
 {
     /*

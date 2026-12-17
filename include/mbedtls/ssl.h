@@ -3145,7 +3145,9 @@ void mbedtls_ssl_set_datagram_packing(mbedtls_ssl_context *ssl,
  *
  * \param conf     SSL configuration
  * \param min      Initial timeout value in milliseconds.
- *                 Default: 1000 (1 second).
+ *                 Default: 1000 (1 second). Must not be 0:
+ *                 the DTLS handshake functions fail with
+ *                 #MBEDTLS_ERR_SSL_BAD_CONFIG if it is.
  * \param max      Maximum timeout value in milliseconds.
  *                 Default: 60000 (60 seconds).
  *

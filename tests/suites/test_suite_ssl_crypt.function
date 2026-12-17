@@ -481,6 +481,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     mbedtls_ssl_transform t_enc, t_dec;
     unsigned char iv_backup[sizeof(t_dec.iv_dec)];
     mbedtls_record rec, encrypted;
+    unsigned char *plaintext = NULL;
     unsigned char *buf = NULL;
     unsigned char *encrypted_buf = NULL;
     const size_t buflen = 512;
@@ -490,15 +491,19 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     mbedtls_ssl_transform_init(&t_dec);
     MD_OR_USE_PSA_INIT();
 
-    TEST_ASSERT(plaintext_length >= 0);
+    /* Set up the transform. */
     TEST_EQUAL(mbedtls_test_ssl_build_transforms(&t_dec, &t_enc,
                                                  cipher_type, hash_id,
                                                  etm, tag_mode, ver, 0, 0), 0);
     int const using_cbc = (t_enc.psa_alg == PSA_ALG_CBC_NO_PADDING);
     memcpy(iv_backup, t_dec.iv_dec, sizeof(iv_backup));
-    TEST_CALLOC(buf, buflen);
-    TEST_CALLOC(encrypted_buf, buflen);
 
+    /* Prepare a plaintext record. */
+    TEST_CALLOC(plaintext, plaintext_length);
+    for (int i = 0; i < plaintext_length; i++) {
+        plaintext[i] = (unsigned char) i;
+    }
+    TEST_CALLOC(buf, buflen);
     memset(&rec, 0, sizeof(rec));
     rec.type = 42;
     mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_STREAM,
@@ -509,14 +514,16 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     /* Leave room for an explicit IV while encrypting. */
     rec.data_offset = 16;
     rec.data_len = plaintext_length;
-    for (int i = 0; i < plaintext_length; i++) {
-        buf[rec.data_offset + i] = (unsigned char) i;
+    if (plaintext_length != 0) {
+        memcpy(buf + rec.data_offset, plaintext, plaintext_length);
     }
 
+    /* Prepare a good ciphertext record. */
     TEST_EQUAL(mbedtls_ssl_encrypt_buf(&ssl, &t_enc, &rec), 0);
     memmove(buf, buf + rec.data_offset, rec.data_len);
     rec.data_offset = 0;
     encrypted = rec;
+    TEST_CALLOC(encrypted_buf, buflen);
     memcpy(encrypted_buf, buf, buflen);
 
     /* Good case for reference */
@@ -524,10 +531,8 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec), 0);
     TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
     TEST_EQUAL(rec.type, 42);
-    TEST_EQUAL(rec.data_len, plaintext_length);
-    for (int i = 0; i < plaintext_length; i++) {
-        TEST_EQUAL(rec.buf[rec.data_offset + i], (unsigned char) i);
-    }
+    TEST_MEMORY_COMPARE(rec.buf + rec.data_offset, rec.data_len,
+                        plaintext, plaintext_length);
     if (using_cbc) {
         TEST_ASSERT(memcmp(t_dec.iv_dec, iv_backup, t_dec.ivlen) != 0);
     } else {
@@ -637,6 +642,7 @@ exit:
     mbedtls_ssl_free(&ssl);
     mbedtls_ssl_transform_free(&t_enc);
     mbedtls_ssl_transform_free(&t_dec);
+    mbedtls_free(plaintext);
     mbedtls_free(buf);
     mbedtls_free(encrypted_buf);
     MD_OR_USE_PSA_DONE();

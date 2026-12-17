@@ -102,6 +102,9 @@ component_test_tls1_2_default_cbc_legacy_cipher_only () {
 
     msg "test: default with only CBC-legacy cipher - ssl-opt.sh (subset)"
     tests/ssl-opt.sh -f "TLS 1.2"
+
+    msg "test: default with only CBC-legacy cipher - compat.sh (subset)"
+    tests/compat.sh -V NO -t PSK
 }
 
 component_test_tls1_2_default_cbc_legacy_cbc_etm_cipher_only () {

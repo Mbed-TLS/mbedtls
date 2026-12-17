@@ -46,8 +46,8 @@ component_test_no_renegotiation () {
     tests/ssl-opt.sh
 }
 
-component_test_tls1_2_default_stream_cipher_only () {
-    msg "build: default with only stream cipher use psa"
+component_test_tls1_2_default_null_only () {
+    msg "build: default with only null cipher"
 
     # Disable AEAD (controlled by the presence of one of GCM_C, CCM_C, CHACHAPOLY_C)
     scripts/config.py unset PSA_WANT_ALG_CCM
@@ -59,9 +59,9 @@ component_test_tls1_2_default_stream_cipher_only () {
     # Disable CBC. Note: When implemented, PSA_WANT_ALG_CBC_MAC will also need to be unset here to fully disable CBC
     scripts/config.py unset PSA_WANT_ALG_CBC_NO_PADDING
     scripts/config.py unset PSA_WANT_ALG_CBC_PKCS7
-    # Disable CBC-EtM (controlled by the same as CBC-legacy plus MBEDTLS_SSL_ENCRYPT_THEN_MAC)
+    # Disable EtM (should make no difference anyway with CBC disabled)
     scripts/config.py unset MBEDTLS_SSL_ENCRYPT_THEN_MAC
-    # Enable stream (currently that's just the NULL pseudo-cipher (controlled by MBEDTLS_SSL_NULL_CIPHERSUITES))
+    # Enable the null cipher
     scripts/config.py set MBEDTLS_SSL_NULL_CIPHERSUITES
     # Modules that depend on AEAD
     scripts/config.py unset MBEDTLS_SSL_CONTEXT_SERIALIZATION
@@ -69,14 +69,14 @@ component_test_tls1_2_default_stream_cipher_only () {
 
     $MAKE_COMMAND
 
-    msg "test: default with only stream cipher use psa"
+    msg "test: default with only null cipher"
     $MAKE_COMMAND test
 
     # Not running ssl-opt.sh because most tests require a non-NULL ciphersuite.
 }
 
 component_test_tls1_2_default_cbc_legacy_cipher_only () {
-    msg "build: default with only CBC-legacy cipher use psa"
+    msg "build: default with only CBC-legacy cipher"
 
     # Disable AEAD (controlled by the presence of one of GCM_C, CCM_C, CHACHAPOLY_C)
     scripts/config.py unset PSA_WANT_ALG_CCM
@@ -89,7 +89,7 @@ component_test_tls1_2_default_cbc_legacy_cipher_only () {
     scripts/config.py set PSA_WANT_ALG_CBC_NO_PADDING
     # Disable CBC-EtM (controlled by the same as CBC-legacy plus MBEDTLS_SSL_ENCRYPT_THEN_MAC)
     scripts/config.py unset MBEDTLS_SSL_ENCRYPT_THEN_MAC
-    # Disable stream (currently that's just the NULL pseudo-cipher (controlled by MBEDTLS_SSL_NULL_CIPHERSUITES))
+    # Make sure the null cipher is disabled
     scripts/config.py unset MBEDTLS_SSL_NULL_CIPHERSUITES
     # Modules that depend on AEAD
     scripts/config.py unset MBEDTLS_SSL_CONTEXT_SERIALIZATION
@@ -97,15 +97,15 @@ component_test_tls1_2_default_cbc_legacy_cipher_only () {
 
     $MAKE_COMMAND
 
-    msg "test: default with only CBC-legacy cipher use psa"
+    msg "test: default with only CBC-legacy cipher"
     $MAKE_COMMAND test
 
-    msg "test: default with only CBC-legacy cipher use psa - ssl-opt.sh (subset)"
+    msg "test: default with only CBC-legacy cipher - ssl-opt.sh (subset)"
     tests/ssl-opt.sh -f "TLS 1.2"
 }
 
 component_test_tls1_2_default_cbc_legacy_cbc_etm_cipher_only () {
-    msg "build: default with only CBC-legacy and CBC-EtM ciphers use psa"
+    msg "build: default with only CBC-legacy and CBC-EtM ciphers"
 
     # Disable AEAD (controlled by the presence of one of GCM_C, CCM_C, CHACHAPOLY_C)
     scripts/config.py unset PSA_WANT_ALG_CCM
@@ -118,7 +118,7 @@ component_test_tls1_2_default_cbc_legacy_cbc_etm_cipher_only () {
     scripts/config.py set PSA_WANT_ALG_CBC_NO_PADDING
     # Enable CBC-EtM (controlled by the same as CBC-legacy plus MBEDTLS_SSL_ENCRYPT_THEN_MAC)
     scripts/config.py set MBEDTLS_SSL_ENCRYPT_THEN_MAC
-    # Disable stream (currently that's just the NULL pseudo-cipher (controlled by MBEDTLS_SSL_NULL_CIPHERSUITES))
+    # Make sure the null cipher is disabled
     scripts/config.py unset MBEDTLS_SSL_NULL_CIPHERSUITES
     # Modules that depend on AEAD
     scripts/config.py unset MBEDTLS_SSL_CONTEXT_SERIALIZATION
@@ -126,10 +126,10 @@ component_test_tls1_2_default_cbc_legacy_cbc_etm_cipher_only () {
 
     $MAKE_COMMAND
 
-    msg "test: default with only CBC-legacy and CBC-EtM ciphers use psa"
+    msg "test: default with only CBC-legacy and CBC-EtM ciphers"
     $MAKE_COMMAND test
 
-    msg "test: default with only CBC-legacy and CBC-EtM ciphers use psa - ssl-opt.sh (subset)"
+    msg "test: default with only CBC-legacy and CBC-EtM ciphers - ssl-opt.sh (subset)"
     tests/ssl-opt.sh -f "TLS 1.2"
 }
 

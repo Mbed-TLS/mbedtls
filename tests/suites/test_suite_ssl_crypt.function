@@ -8,6 +8,14 @@
 #include <test/ssl_helpers.h>
 #include <test/ssl_helpers_internal.h>
 
+/* Encrypting n bytes of payload should produce no more than
+ * n + MAX_ENCRYPT_OVERHEAD bytes of ciphertext.
+ * This value is supposed to be a simple bound that guarantees that
+ * mbedtls_ssl_encrypt_buf(). It is not suitable for boundary testing
+ * of mbedtls_ssl_encrypt_buf() with respect to the output buffer size.
+ */
+#define MAX_ENCRYPT_OVERHEAD (100 + MBEDTLS_SSL_CID_TLS1_3_PADDING_GRANULARITY)
+
 static int check_record_after_decrypt(const mbedtls_record *rec_backup,
                                       const mbedtls_record *rec)
 {
@@ -65,7 +73,7 @@ void ssl_crypt_record(int cipher_type, int hash_id,
     unsigned char *buf = NULL;
     unsigned char *buf_backup = NULL;
     unsigned char iv_backup[sizeof(t0.iv_enc)];
-    size_t const buflen = 512;
+    size_t const buflen = num_records + MAX_ENCRYPT_OVERHEAD;
     mbedtls_record rec, rec_backup;
     memset(&rec, 0, sizeof(rec));
 
@@ -133,10 +141,6 @@ void ssl_crypt_record(int cipher_type, int hash_id,
 
         /* Encrypt record */
         ret = mbedtls_ssl_encrypt_buf(&ssl, t_enc, &rec);
-        /* It might be ok to get MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL here.
-         * With buflen=512 and a record length up to 16, this won't happen
-         * unless MBEDTLS_SSL_CID_TLS1_3_PADDING_GRANULARITY is very
-         * large (close to or larger than 512). */
         TEST_EQUAL(ret, 0);
 
 #if defined(MBEDTLS_SSL_DTLS_CONNECTION_ID)
@@ -372,8 +376,8 @@ void ssl_crypt_cid(int cipher_type, int etm, int cid0_len, int cid1_len)
     mbedtls_ssl_transform t0, t1;
     unsigned char *buf = NULL;
     unsigned char *encrypted_buf = NULL;
-    const size_t buflen = 512;
     const unsigned char plaintext[] = { 1, 2, 3, 4, 5 };
+    const size_t buflen = sizeof(plaintext) + MAX_ENCRYPT_OVERHEAD;
     mbedtls_record rec, encrypted;
 
     mbedtls_ssl_init(&ssl);
@@ -485,7 +489,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     unsigned char *buf = NULL;
     unsigned char *encrypted_buf = NULL;
     /* More than sufficient size for the ciphertext record */
-    const size_t encrypted_buf_size = plaintext_length + 100;
+    const size_t encrypted_buf_size = plaintext_length + MAX_ENCRYPT_OVERHEAD;
 
     mbedtls_ssl_init(&ssl);
     mbedtls_ssl_transform_init(&t_enc);

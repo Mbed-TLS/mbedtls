@@ -613,16 +613,19 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
                             iv_backup, sizeof(iv_backup));
     }
 
-    /* Test a tight buffer size for the protected record (should work),
-     * and prefixes of the protected record (should be invalid).
-     * This also gives us testing of records that are too short to
-     * contain the expected IV, tag or MAC.
+    /* Test prefixes of the protected record. Either they should be
+     * parsed as having an invalid MAC/tag, or they should be rejected
+     * because they're too short to contain the expected IV, tag or MAC.
      */
-    for (size_t n = baseline.data_len; n >= 1; n--) {
+    for (size_t n = 0; n < baseline.data_len; n++) {
         mbedtls_test_set_step(2000 + n);
         mbedtls_free(buf);
         buf = NULL;
-        TEST_CALLOC(buf, n);
+        /* White-box observation: mbedtls_ssl_decrypt_buf() rejects null
+         * buffers early. In this loop, we're testing that if the function
+         * receives a zero-size buffer, the parser won't try to read
+         * a non-existent first byte. */
+        TEST_CALLOC_NONNULL(buf, n);
         memcpy(buf, encrypted_buf, n);
         rec = baseline;
         rec.buf = buf;
@@ -630,17 +633,25 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
         rec.data_len = n;
         rec_before_decrypt = rec;
         TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
-                   n >= baseline.data_len ? 0 : MBEDTLS_ERR_SSL_INVALID_MAC);
+                   MBEDTLS_ERR_SSL_INVALID_MAC);
         TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
+        if (!using_cbc) {
+            TEST_MEMORY_COMPARE(t_dec.iv_dec, sizeof(t_dec.iv_dec),
+                                iv_backup, sizeof(iv_backup));
+        }
     }
-    /* Test an empty record, with a non-null buffer pointer because
-     * mbedtls_ssl_decrypt_buf() insists on a non-null buffer pointer. */
-    mbedtls_test_set_step(2000);
+
+    /* Test a null record buffer (it shouldn't happen, but test that
+     * it behaves sensibly in case a caller messed up). */
+    mbedtls_free(buf);
+    buf = NULL;
     rec = baseline;
+    rec.buf = buf;
+    rec.buf_len = 0;
     rec.data_len = 0;
     rec_before_decrypt = rec;
     TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
-               MBEDTLS_ERR_SSL_INVALID_MAC);
+               MBEDTLS_ERR_SSL_INTERNAL_ERROR);
     TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
     if (!using_cbc) {
         TEST_MEMORY_COMPARE(t_dec.iv_dec, sizeof(t_dec.iv_dec),

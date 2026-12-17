@@ -90,7 +90,9 @@ void cbc_unpad_and_verify(int hash_alg_arg,
     }
     TEST_CF_SECRET(prefix, prefix_length);
     size_t const data_length = payload_length + mac_length + padlen + 1;
-    TEST_CALLOC(data, data_length);
+    /* Some test cases have very large data (64kB). Allow the test to
+     * be skipped on platforms where this is too much. */
+    TEST_CALLOC_OR_SKIP(data, data_length);
     for (size_t i = 0; i < payload_length; i++) {
         data[i] = (unsigned char) ('a' + i);
     }
@@ -278,6 +280,16 @@ void cbc_unpad_and_verify_bad_data_length(int hash_alg_arg,
 exit:
     psa_destroy_key(key);
     PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE */
+void cbc_unpad_and_verify_max_length(int hash_alg, int padlen)
+{
+    size_t const mac_length = PSA_HASH_LENGTH(hash_alg);
+    size_t const payload_max = 65535 - mac_length - 1 - padlen;
+    test_cbc_unpad_and_verify(hash_alg, 11, payload_max, padlen);
+    goto exit;
 }
 /* END_CASE */
 

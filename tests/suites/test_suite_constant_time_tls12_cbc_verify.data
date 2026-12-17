@@ -384,6 +384,32 @@ CBC unpad and verify: SHA-384, payload=256, padlen=255
 depends_on:PSA_WANT_ALG_SHA_384
 cbc_unpad_and_verify:PSA_ALG_SHA_384:11:256:255
 
+#### Maximum length ####
+
+CBC unpad and verify: SHA-1, max payload length, padlen=0
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_max_length:PSA_ALG_SHA_1:0
+
+CBC unpad and verify: SHA-1, max payload length, padlen=255
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_max_length:PSA_ALG_SHA_1:255
+
+CBC unpad and verify: SHA-256, max payload length, padlen=0
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_max_length:PSA_ALG_SHA_256:0
+
+CBC unpad and verify: SHA-256, max payload length, padlen=255
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_max_length:PSA_ALG_SHA_256:255
+
+CBC unpad and verify: SHA-384, max payload length, padlen=0
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_max_length:PSA_ALG_SHA_384:0
+
+CBC unpad and verify: SHA-384, max payload length, padlen=255
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_max_length:PSA_ALG_SHA_384:255
+
 #### Varying prefix lengths ####
 
 CBC unpad and verify: SHA-256, prefix=0, payload=0, padlen=0

@@ -484,7 +484,8 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     unsigned char *plaintext = NULL;
     unsigned char *buf = NULL;
     unsigned char *encrypted_buf = NULL;
-    const size_t encrypted_buf_size = 512;
+    /* More than sufficient size for the ciphertext record */
+    const size_t encrypted_buf_size = plaintext_length + 100;
 
     mbedtls_ssl_init(&ssl);
     mbedtls_ssl_transform_init(&t_enc);
@@ -503,28 +504,36 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     for (int i = 0; i < plaintext_length; i++) {
         plaintext[i] = (unsigned char) i;
     }
-    TEST_CALLOC(buf, encrypted_buf_size);
+    TEST_CALLOC(encrypted_buf, encrypted_buf_size);
     memset(&rec, 0, sizeof(rec));
     rec.type = 42;
     mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_STREAM,
                               MBEDTLS_SSL_VERSION_TLS1_2);
     rec.ctr[7] = 1;
-    rec.buf = buf;
+    rec.buf = encrypted_buf;
     rec.buf_len = encrypted_buf_size;
     /* Leave room for an explicit IV while encrypting. */
     rec.data_offset = 16;
     rec.data_len = plaintext_length;
     if (plaintext_length != 0) {
-        memcpy(buf + rec.data_offset, plaintext, plaintext_length);
+        memcpy(encrypted_buf + rec.data_offset, plaintext, plaintext_length);
     }
 
     /* Prepare a good ciphertext record. */
     TEST_EQUAL(mbedtls_ssl_encrypt_buf(&ssl, &t_enc, &rec), 0);
-    memmove(buf, buf + rec.data_offset, rec.data_len);
+    memmove(encrypted_buf, encrypted_buf + rec.data_offset, rec.data_len);
     rec.data_offset = 0;
+    TEST_CALLOC(buf, rec.data_len);
+    memcpy(buf, encrypted_buf, rec.data_len);
+    rec.buf_len = rec.data_len;
+    rec.buf = buf;
     baseline = rec;
-    TEST_CALLOC(encrypted_buf, encrypted_buf_size);
-    memcpy(encrypted_buf, buf, encrypted_buf_size);
+    /* Now we have the following state:
+     * - encrypted_buf contains good ciphertext data.
+     * - baseline is a ciphertext record with the data at offset 0.
+     * - baseline.buf is a distinct buffer from encrypted_buf.
+     * - baseline.buf.buf_len == baseline.data_len.
+     */
 
     /* Good case for reference */
     mbedtls_record rec_before_decrypt = rec;
@@ -543,7 +552,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     /* Test with altered metadata: sequence number. */
     mbedtls_test_set_step(1);
     rec = baseline;
-    memcpy(buf, encrypted_buf, encrypted_buf_size);
+    memcpy(buf, encrypted_buf, baseline.data_len);
     rec.ctr[sizeof(rec.ctr) - 1] ^= 1;
     rec_before_decrypt = rec;
     TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
@@ -557,7 +566,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     /* Test with altered metadata: record type. */
     mbedtls_test_set_step(2);
     rec = baseline;
-    memcpy(buf, encrypted_buf, encrypted_buf_size);
+    memcpy(buf, encrypted_buf, baseline.data_len);
     rec.type ^= 1;
     rec_before_decrypt = rec;
     TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
@@ -571,14 +580,14 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     /* Test with altered metadata: version. */
     mbedtls_test_set_step(3);
     rec = baseline;
-    memcpy(buf, encrypted_buf, encrypted_buf_size);
+    memcpy(buf, encrypted_buf, baseline.data_len);
     rec.ver[0] ^= 1;
     rec_before_decrypt = rec;
     TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
                MBEDTLS_ERR_SSL_INVALID_MAC);
     TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
     rec = baseline;
-    memcpy(buf, encrypted_buf, encrypted_buf_size);
+    memcpy(buf, encrypted_buf, baseline.data_len);
     rec.ver[1] ^= 1;
     TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
                MBEDTLS_ERR_SSL_INVALID_MAC);
@@ -592,7 +601,7 @@ void ssl_decrypt_altered(int cipher_type, int hash_id, int etm, int tag_mode,
     for (size_t i = 0; i < baseline.data_len; i++) {
         mbedtls_test_set_step(1000 + i);
         rec = baseline;
-        memcpy(buf, encrypted_buf, encrypted_buf_size);
+        memcpy(buf, encrypted_buf, baseline.data_len);
         buf[i] ^= 1;
         rec_before_decrypt = rec;
         TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),

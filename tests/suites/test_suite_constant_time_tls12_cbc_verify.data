@@ -458,6 +458,48 @@ CBC unpad and verify: SHA-256, prefix=999, payload=42, padlen=255
 depends_on:PSA_WANT_ALG_SHA_256
 cbc_unpad_and_verify:PSA_ALG_SHA_256:999:42:255
 
+#### Failure cases ####
+
+CBC unpad and verify fail (short data): SHA-1, len=0
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_1:0
+
+CBC unpad and verify fail (short data): SHA-1, len=1
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_1:1
+
+CBC unpad and verify fail (short data): SHA-1, len=20
+depends_on:PSA_WANT_ALG_SHA_1
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_1:20
+
+CBC unpad and verify fail (short data): SHA-256, len=0
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_256:0
+
+CBC unpad and verify fail (short data): SHA-256, len=1
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_256:1
+
+CBC unpad and verify fail (short data): SHA-256, len=32
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_256:32
+
+CBC unpad and verify fail (short data): SHA-384, len=0
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_384:0
+
+CBC unpad and verify fail (short data): SHA-384, len=1
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_384:1
+
+CBC unpad and verify fail (short data): SHA-384, len=48
+depends_on:PSA_WANT_ALG_SHA_384
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_384:48
+
+CBC unpad and verify fail (long data): SHA-256, len=65536
+depends_on:PSA_WANT_ALG_SHA_256
+cbc_unpad_and_verify_bad_data_length:PSA_ALG_SHA_256:65536
+
 #### mbedtls_ct_hmac ####
 
 Constant-flow HMAC: SHA1

@@ -796,7 +796,79 @@ Decrypt CBC EtM, CAMELLIA-128, padlen=15
 depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
 ssl_decrypt_etm_cbc_invalid_padding:MBEDTLS_CIPHER_CAMELLIA_128_CBC:15
 
-+Decrypt CBC EtM, AES-128, invalid ciphertext length 0
+Decrypt CBC EtM, AES-128, padding overflows 1 block
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_AES_128_CBC:1
+
+Decrypt CBC EtM, AES-256, padding overflows 1 block
+depends_on:PSA_WANT_KEY_TYPE_AES:!MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_AES_256_CBC:1
+
+Decrypt CBC EtM, ARIA-128, padding overflows 1 block
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_ARIA_128_CBC:1
+
+Decrypt CBC EtM, ARIA-256, padding overflows 1 block
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_ARIA_256_CBC:1
+
+Decrypt CBC EtM, CAMELLIA-128, padding overflows 1 block
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_CAMELLIA_128_CBC:1
+
+Decrypt CBC EtM, CAMELLIA-256, padding overflows 1 block
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_CAMELLIA_256_CBC:1
+
+Decrypt CBC EtM, AES-128, padding overflows 2 blocks
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_AES_128_CBC:2
+
+Decrypt CBC EtM, AES-256, padding overflows 2 blocks
+depends_on:PSA_WANT_KEY_TYPE_AES:!MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_AES_256_CBC:2
+
+Decrypt CBC EtM, ARIA-128, padding overflows 2 blocks
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_ARIA_128_CBC:2
+
+Decrypt CBC EtM, ARIA-256, padding overflows 2 blocks
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_ARIA_256_CBC:2
+
+Decrypt CBC EtM, CAMELLIA-128, padding overflows 2 blocks
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_CAMELLIA_128_CBC:2
+
+Decrypt CBC EtM, CAMELLIA-256, padding overflows 2 blocks
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_CAMELLIA_256_CBC:2
+
+Decrypt CBC EtM, AES-128, padding overflows 15 blocks
+depends_on:PSA_WANT_KEY_TYPE_AES
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_AES_128_CBC:15
+
+Decrypt CBC EtM, AES-256, padding overflows 15 blocks
+depends_on:PSA_WANT_KEY_TYPE_AES:!MBEDTLS_AES_ONLY_128_BIT_KEY_LENGTH
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_AES_256_CBC:15
+
+Decrypt CBC EtM, ARIA-128, padding overflows 15 blocks
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_ARIA_128_CBC:15
+
+Decrypt CBC EtM, ARIA-256, padding overflows 15 blocks
+depends_on:PSA_WANT_KEY_TYPE_ARIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_ARIA_256_CBC:15
+
+Decrypt CBC EtM, CAMELLIA-128, padding overflows 15 blocks
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_CAMELLIA_128_CBC:15
+
+Decrypt CBC EtM, CAMELLIA-256, padding overflows 15 blocks
+depends_on:PSA_WANT_KEY_TYPE_CAMELLIA
+ssl_decrypt_etm_cbc_overflowing_padding:MBEDTLS_CIPHER_CAMELLIA_256_CBC:15
+
+Decrypt CBC EtM, AES-128, invalid ciphertext length 0
 depends_on:PSA_WANT_KEY_TYPE_AES
 ssl_decrypt_etm_cbc_invalid_length:MBEDTLS_CIPHER_AES_128_CBC:0
 

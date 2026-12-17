@@ -1012,7 +1012,7 @@ void ssl_decrypt_etm_cbc_invalid_padding(int cipher_type,
 {
     /*
      * Test record decryption for CBC with EtM, with a valid MAC and a
-     * valid CBC ciphertext length, but invalid padding.
+     * valid CBC ciphertext length, but invalid padding content.
      *
      * The length_selector argument is interpreted as follows:
      * - if it's -1, the plaintext length is 0 and minimal padding is applied
@@ -1112,14 +1112,65 @@ void ssl_decrypt_etm_cbc_invalid_padding(int cipher_type,
         TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
     }
 
-    /* Truncate the encryption payload at the beginning, so that the
-     * advertised padding length is larger than the available buffer space. */
-    for (size_t n = block_size; n < rec_saved.data_len; n += block_size) {
-        mbedtls_test_set_step(2000 + n);
-        rec = rec_saved;
-        rec.data_len = n;
-        memset(buf, (unsigned char) padlen, n);
+exit:
+    mbedtls_ssl_free(&ssl);
+    mbedtls_ssl_transform_free(&t_enc);
+    mbedtls_ssl_transform_free(&t_dec);
+    mbedtls_free(buf);
+    mbedtls_free(saved_buf);
+    MD_OR_USE_PSA_DONE();
+}
+/* END_CASE */
 
+/* BEGIN_CASE depends_on:PSA_WANT_ALG_CBC_NO_PADDING:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_ENCRYPT_THEN_MAC:PSA_WANT_ALG_SHA_256 */
+void ssl_decrypt_etm_cbc_overflowing_padding(int cipher_type,
+                                             int blocks)
+{
+    /*
+     * Test record decryption for CBC with EtM, with a valid MAC and a
+     * valid CBC ciphertext length, but padding advertised as being
+     * longer than the available space.
+     */
+
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_transform t_enc, t_dec;
+    mbedtls_record rec;
+    unsigned char *buf = NULL;
+
+    mbedtls_ssl_init(&ssl);
+    mbedtls_ssl_transform_init(&t_enc);
+    mbedtls_ssl_transform_init(&t_dec);
+    MD_OR_USE_PSA_INIT();
+
+    TEST_EQUAL(mbedtls_test_ssl_build_transforms(&t_dec, &t_enc,
+                                                 cipher_type,
+                                                 MBEDTLS_MD_SHA256,
+                                                 1, 0,
+                                                 MBEDTLS_SSL_VERSION_TLS1_2,
+                                                 0, 0), 0);
+
+    size_t const block_size = t_enc.ivlen;
+    size_t const buflen = block_size + block_size * blocks + t_enc.maclen;
+    TEST_CALLOC(buf, buflen);
+
+    memset(&rec, 0, sizeof(rec));
+    rec.type = MBEDTLS_SSL_MSG_APPLICATION_DATA;
+    mbedtls_ssl_write_version(rec.ver, MBEDTLS_SSL_TRANSPORT_STREAM,
+                              MBEDTLS_SSL_VERSION_TLS1_2);
+    rec.buf = buf;
+    rec.buf_len = buflen;
+    memset(buf, 0x55, block_size); /* Explicit IV. */
+
+    /* The raw CBC plaintext has all bytes equal to padlen.
+     * That's valid if there are at least padlen + 1 bytes, and
+     * otherwise it's invalid padding. */
+    for (size_t padlen = 0; padlen <= 255; padlen++) {
+        mbedtls_test_set_step(padlen);
+        rec.data_offset = block_size;
+        rec.data_len = blocks * block_size;
+        memset(buf + rec.data_offset, (unsigned char) padlen, blocks * block_size);
+
+        size_t olen;
         TEST_EQUAL(mbedtls_test_psa_cipher_encrypt_helper(
                        &t_enc, buf, block_size,
                        buf + rec.data_offset, rec.data_len,
@@ -1129,9 +1180,9 @@ void ssl_decrypt_etm_cbc_invalid_padding(int cipher_type,
         rec.data_offset = 0;
         TEST_EQUAL(mbedtls_test_ssl_prepare_record_mac(&rec, &t_enc), 0);
 
-        rec_before_decrypt = rec;
+        mbedtls_record rec_before_decrypt = rec;
         TEST_EQUAL(mbedtls_ssl_decrypt_buf(&ssl, &t_dec, &rec),
-                   MBEDTLS_ERR_SSL_INVALID_MAC);
+                   padlen + 1 <= blocks * block_size ? 0 : MBEDTLS_ERR_SSL_INVALID_MAC);
         TEST_ASSERT(check_record_after_decrypt(&rec_before_decrypt, &rec));
     }
 
@@ -1140,7 +1191,6 @@ exit:
     mbedtls_ssl_transform_free(&t_enc);
     mbedtls_ssl_transform_free(&t_dec);
     mbedtls_free(buf);
-    mbedtls_free(saved_buf);
     MD_OR_USE_PSA_DONE();
 }
 /* END_CASE */

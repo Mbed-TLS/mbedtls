@@ -16,6 +16,7 @@
 #include "mbedtls/platform.h"
 
 #include "ssl_client.h"
+#include "ssl_tls13_invasive.h"
 #include "ssl_tls13_keys.h"
 #include "ssl_debug_helpers.h"
 #include "mbedtls/psa_util.h"
@@ -2410,7 +2411,74 @@ static int ssl_tls13_certificate_request_coordinate(mbedtls_ssl_context *ssl)
 }
 
 /*
- * ssl_tls13_parse_certificate_request()
+ * ssl_tls13_parse_certificate_authorities_ext()
+ *
+ * Parse the certificate_authorities extension of a CertificateRequest
+ * message (RFC 8446 section 4.2.4):
+ *
+ *      opaque DistinguishedName<1..2^16-1>;
+ *
+ *      struct {
+ *          DistinguishedName authorities<3..2^16-1>;
+ *      } CertificateAuthoritiesExtension;
+ */
+MBEDTLS_CHECK_RETURN_CRITICAL
+static int ssl_tls13_parse_certificate_authorities_ext(
+    mbedtls_ssl_context *ssl,
+    const unsigned char *buf,
+    const unsigned char *end)
+{
+    const unsigned char *p = buf;
+    const unsigned char *authorities_end;
+    size_t authorities_len;
+
+    MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, 2);
+    authorities_len = MBEDTLS_GET_UINT16_BE(p, 0);
+    p += 2;
+
+    if (authorities_len < 3) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("invalid authorities length: %u",
+                                  (unsigned int) authorities_len));
+        MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                                     MBEDTLS_ERR_SSL_DECODE_ERROR);
+        return MBEDTLS_ERR_SSL_DECODE_ERROR;
+    }
+
+    MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, authorities_len);
+    authorities_end = p + authorities_len;
+
+    while (p < authorities_end) {
+        size_t distinguished_name_len;
+
+        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, authorities_end, 2);
+        distinguished_name_len = MBEDTLS_GET_UINT16_BE(p, 0);
+        p += 2;
+
+        if (distinguished_name_len == 0) {
+            MBEDTLS_SSL_DEBUG_MSG(1, ("empty distinguished name"));
+            MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                                         MBEDTLS_ERR_SSL_DECODE_ERROR);
+            return MBEDTLS_ERR_SSL_DECODE_ERROR;
+        }
+
+        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, authorities_end,
+                                     distinguished_name_len);
+        p += distinguished_name_len;
+    }
+
+    if (p != end) {
+        MBEDTLS_SSL_DEBUG_MSG(
+            1, ("certificate_authorities extension misaligned"));
+        MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                                     MBEDTLS_ERR_SSL_DECODE_ERROR);
+        return MBEDTLS_ERR_SSL_DECODE_ERROR;
+    }
+
+    return 0;
+}
+
+/*
+ * mbedtls_ssl_tls13_parse_certificate_request()
  *     Parse certificate request
  * struct {
  *   opaque certificate_request_context<0..2^8-1>;
@@ -2418,9 +2486,10 @@ static int ssl_tls13_certificate_request_coordinate(mbedtls_ssl_context *ssl)
  * } CertificateRequest;
  */
 MBEDTLS_CHECK_RETURN_CRITICAL
-static int ssl_tls13_parse_certificate_request(mbedtls_ssl_context *ssl,
-                                               const unsigned char *buf,
-                                               const unsigned char *end)
+MBEDTLS_STATIC_TESTABLE
+int mbedtls_ssl_tls13_parse_certificate_request(mbedtls_ssl_context *ssl,
+                                                const unsigned char *buf,
+                                                const unsigned char *end)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
     const unsigned char *p = buf;
@@ -2496,6 +2565,17 @@ static int ssl_tls13_parse_certificate_request(mbedtls_ssl_context *ssl,
 
                 break;
 
+            case MBEDTLS_TLS_EXT_CERT_AUTH:
+                MBEDTLS_SSL_DEBUG_MSG(
+                    3, ("found certificate authorities extension"));
+                ret = ssl_tls13_parse_certificate_authorities_ext(
+                    ssl, p, p + extension_data_len);
+                if (ret != 0) {
+                    return ret;
+                }
+
+                break;
+
             default:
                 MBEDTLS_SSL_PRINT_EXT(
                     3, MBEDTLS_SSL_HS_CERTIFICATE_REQUEST,
@@ -2555,7 +2635,7 @@ static int ssl_tls13_process_certificate_request(mbedtls_ssl_context *ssl)
                                  ssl, MBEDTLS_SSL_HS_CERTIFICATE_REQUEST,
                                  &buf, &buf_len));
 
-        MBEDTLS_SSL_PROC_CHK(ssl_tls13_parse_certificate_request(
+        MBEDTLS_SSL_PROC_CHK(mbedtls_ssl_tls13_parse_certificate_request(
                                  ssl, buf, buf + buf_len));
 
         MBEDTLS_SSL_PROC_CHK(mbedtls_ssl_add_hs_msg_to_checksum(

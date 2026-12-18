@@ -6158,6 +6158,38 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_TEST_HOOKS:MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED:MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED */
+void tls13_parse_certificate_request_certificate_authorities(
+    data_t *certificate_request, int expected_ret)
+{
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config conf;
+    mbedtls_ssl_handshake_params handshake;
+    int ret;
+
+    memset(&ssl, 0, sizeof(ssl));
+    memset(&conf, 0, sizeof(conf));
+    memset(&handshake, 0, sizeof(handshake));
+
+    ssl.conf = &conf;
+    ssl.handshake = &handshake;
+    ssl.tls_version = MBEDTLS_SSL_VERSION_TLS1_3;
+
+    ret = mbedtls_ssl_tls13_parse_certificate_request(
+        &ssl, certificate_request->x,
+        certificate_request->x + certificate_request->len);
+    TEST_EQUAL(ret, expected_ret);
+
+    if (expected_ret != 0) {
+        TEST_EQUAL(ssl.alert_type, MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR);
+    }
+
+exit:
+    mbedtls_free(handshake.certificate_request_context);
+    return;
+}
+/* END_CASE */
+
 /* A ServerNameList with one host_name entry whose hostname length is zero. */
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_SERVER_NAME_INDICATION */
 void ssl_server_name_rejects_empty_hostname(void)

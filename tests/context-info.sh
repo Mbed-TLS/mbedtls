@@ -10,6 +10,7 @@
 
 set -eu
 
+ORIGINAL_PWD=$PWD
 if ! cd "$(dirname "$0")"; then
     exit 125
 fi
@@ -22,6 +23,7 @@ OUT_FILE="ssl_context_info.log"
 IN_DIR="../framework/data_files/base64"
 
 USE_VALGRIND=0
+: ${MBEDTLS_TEST_OUTCOME_FILE=}
 
 T_COUNT=0
 T_PASSED=0
@@ -34,6 +36,8 @@ print_usage() {
     echo "Usage: $0 [options]"
     printf "  -h|--help\tPrint this help.\n"
     printf "  -m|--memcheck\tUse valgrind to check the memory.\n"
+    printf "     --outcome-file\tFile where test outcomes are written\n"
+    printf "                   \t(default: \$MBEDTLS_TEST_OUTCOME_FILE, none if empty)\n"
 }
 
 # Print test name <name>
@@ -76,6 +80,9 @@ get_options() {
             -m|--memcheck)
                 USE_VALGRIND=1
                 ;;
+            --outcome-file)
+                shift; MBEDTLS_TEST_OUTCOME_FILE=$1
+                ;;
             *)
                 echo "Unknown argument: '$1'"
                 print_usage
@@ -86,13 +93,32 @@ get_options() {
     done
 }
 
+guess_config_name() {
+    if git diff --quiet ../include/mbedtls/mbedtls_config.h 2>/dev/null; then
+        echo "default"
+    else
+        echo "unknown"
+    fi
+}
+
+# record_outcome <outcome> [<failure-reason>]
+record_outcome() {
+    echo "$1"
+    if [ -n "$MBEDTLS_TEST_OUTCOME_FILE" ]; then
+        printf '%s;%s;%s;%s;%s;%s\n' \
+               "$MBEDTLS_TEST_PLATFORM" "$MBEDTLS_TEST_CONFIGURATION" \
+               "context-info" "$TEST_NAME" "$1" "${2-}" \
+               >>"$MBEDTLS_TEST_OUTCOME_FILE"
+    fi
+}
+
 # Current test failed
 fail()
 {
     T_FAILED=$(( $T_FAILED + 1))
     FAIL_OUT="Fail.$T_FAILED""_$OUT_FILE"
 
-    echo "FAIL"
+    record_outcome "FAIL" "$1"
     echo "    Error: $1"
 
     cp -f "$OUT_FILE" "$FAIL_OUT"
@@ -103,7 +129,7 @@ fail()
 pass()
 {
     T_PASSED=$(( $T_PASSED + 1))
-    echo "PASS"
+    record_outcome "PASS"
 }
 
 # Usage: run_test <name> <input file with b64 code> [ -arg <extra arguments for tested program> ] [option [...]]
@@ -186,6 +212,15 @@ run_test()
 }
 
 get_options "$@"
+
+if [ -n "$MBEDTLS_TEST_OUTCOME_FILE" ]; then
+    : ${MBEDTLS_TEST_CONFIGURATION:="$(guess_config_name)"}
+    : ${MBEDTLS_TEST_PLATFORM:="$(uname -s | tr -c \\n0-9A-Za-z _)-$(uname -m | tr -c \\n0-9A-Za-z _)"}
+    # Resolve relative paths from the caller's directory.
+    case "$MBEDTLS_TEST_OUTCOME_FILE" in
+        [!/]*) MBEDTLS_TEST_OUTCOME_FILE="$ORIGINAL_PWD/$MBEDTLS_TEST_OUTCOME_FILE" ;;
+    esac
+fi
 
 # Tests
 

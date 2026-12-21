@@ -1,0 +1,2 @@
+Requirement changes
+   * CMake builds now enforce the documented minimum version of 3.20.2.

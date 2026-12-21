@@ -70,7 +70,7 @@ void mbedtls_mps_trace_inc_depth()
 
 void mbedtls_mps_trace_color(int id)
 {
-    if (id > (int) (sizeof(colors) / sizeof(*colors))) {
+    if (id < 0 || id >= (int) (sizeof(colors) / sizeof(*colors))) {
         return;
     }
     printf("%s", colors[id]);

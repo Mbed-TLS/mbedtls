@@ -1813,6 +1813,88 @@ exit:
 #endif /* MBEDTLS_SSL_PROTO_TLS1_2 */
 
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+/* Locate an extension vector in a TLS 1.3 handshake message.
+ * For Certificate, select the first certificate entry. */
+int mbedtls_test_ssl_tls13_locate_extensions(unsigned int hs_type,
+                                             unsigned char *buf, size_t buf_len,
+                                             unsigned char **extensions_len)
+{
+    unsigned char *p = buf;
+    unsigned char *end = buf + buf_len;
+    size_t len;
+
+    *extensions_len = NULL;
+
+    /* Bounds checks validate the message layout. */
+#define SKIP_BYTES(n) do {                         \
+        size_t skip_len = (n);                     \
+        MBEDTLS_SSL_CHK_BUF_PTR(p, end, skip_len);  \
+        p += skip_len;                            \
+} while (0)
+#define SKIP_VECTOR8() do {                  \
+        MBEDTLS_SSL_CHK_BUF_PTR(p, end, 1);  \
+        len = p[0];                         \
+        p++;                                \
+        SKIP_BYTES(len);                    \
+} while (0)
+#define SKIP_VECTOR16() do {                    \
+        SKIP_BYTES(2);                          \
+        len = MBEDTLS_GET_UINT16_BE(p - 2, 0);   \
+        SKIP_BYTES(len);                        \
+} while (0)
+
+    switch (hs_type) {
+        case MBEDTLS_SSL_HS_CLIENT_HELLO:
+            SKIP_BYTES(2 + MBEDTLS_CLIENT_HELLO_RANDOM_LEN);
+            SKIP_VECTOR8(); /* legacy_session_id */
+            SKIP_VECTOR16(); /* cipher_suites */
+            SKIP_VECTOR8(); /* legacy_compression_methods */
+            break;
+        case MBEDTLS_SSL_HS_SERVER_HELLO:
+            SKIP_BYTES(2 + MBEDTLS_SERVER_HELLO_RANDOM_LEN);
+            SKIP_VECTOR8(); /* legacy_session_id_echo */
+            SKIP_BYTES(3); /* cipher_suite, legacy_compression_method */
+            break;
+        case MBEDTLS_SSL_HS_ENCRYPTED_EXTENSIONS:
+            break;
+        case MBEDTLS_SSL_HS_CERTIFICATE_REQUEST:
+            SKIP_VECTOR8(); /* certificate_request_context */
+            break;
+        case MBEDTLS_SSL_HS_NEW_SESSION_TICKET:
+            SKIP_BYTES(8); /* ticket_lifetime, ticket_age_add */
+            SKIP_VECTOR8(); /* ticket_nonce */
+            SKIP_VECTOR16(); /* ticket */
+            break;
+        case MBEDTLS_SSL_HS_CERTIFICATE:
+            SKIP_VECTOR8(); /* certificate_request_context */
+            SKIP_BYTES(3);
+            len = MBEDTLS_GET_UINT24_BE(p - 3, 0);
+            TEST_EQUAL(len, (size_t) (end - p));
+            if (p == end) {
+                return 0; /* Empty certificate list. */
+            }
+            SKIP_BYTES(3);
+            len = MBEDTLS_GET_UINT24_BE(p - 3, 0);
+            SKIP_BYTES(len); /* first entry's cert_data */
+            break;
+        default:
+            TEST_FAIL("unexpected handshake message type");
+    }
+
+    *extensions_len = p;
+    SKIP_VECTOR16();
+    if (hs_type != MBEDTLS_SSL_HS_CERTIFICATE) {
+        TEST_ASSERT(p == end);
+    }
+#undef SKIP_VECTOR16
+#undef SKIP_VECTOR8
+#undef SKIP_BYTES
+    return 0;
+
+exit:
+    return -1;
+}
+
 int mbedtls_test_ssl_tls13_populate_session(mbedtls_ssl_session *session,
                                             int ticket_len,
                                             int endpoint_type)

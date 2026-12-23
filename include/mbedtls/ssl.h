@@ -74,6 +74,15 @@
 /* Error space gap */
 /**
  * Received NewSessionTicket Post Handshake Message.
+ *
+ * This is not a failure: it is a notification. It can only be returned on a
+ * TLS 1.3 client, by mbedtls_ssl_read(), when the server has sent a
+ * NewSessionTicket message with a non-zero lifetime after the handshake was
+ * completed. The ticket has been processed and the connection is still
+ * usable. The application can call mbedtls_ssl_get_session() to export the
+ * session containing the new ticket for later resumption, and should then
+ * call mbedtls_ssl_read() again to carry on.
+ *
  * This error code is experimental and may be changed or removed without notice.
  */
 #define MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET       -0x7B00
@@ -5198,6 +5207,11 @@ int mbedtls_ssl_renegotiate(mbedtls_ssl_context *ssl);
  *                 enabled on server (see mbedtls_ssl_conf_early_data()
  *                 documentation). You must call mbedtls_ssl_read_early_data()
  *                 to read the early data before resuming the handshake.
+ * \return         #MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET on a TLS 1.3
+ *                 client when a NewSessionTicket message with a non-zero
+ *                 lifetime has been received and processed. This is not an
+ *                 error: the connection is still usable and you should call
+ *                 this function again.
  * \return         Another SSL error code - in this case you must stop using
  *                 the context (see below).
  *
@@ -5207,8 +5221,9 @@ int mbedtls_ssl_renegotiate(mbedtls_ssl_context *ssl);
  *                 #MBEDTLS_ERR_SSL_WANT_WRITE,
  *                 #MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS,
  *                 #MBEDTLS_ERR_SSL_CRYPTO_IN_PROGRESS,
- *                 #MBEDTLS_ERR_SSL_CLIENT_RECONNECT or
- *                 #MBEDTLS_ERR_SSL_RECEIVED_EARLY_DATA,
+ *                 #MBEDTLS_ERR_SSL_CLIENT_RECONNECT,
+ *                 #MBEDTLS_ERR_SSL_RECEIVED_EARLY_DATA or
+ *                 #MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET,
  *                 you must stop using the SSL context for reading or writing,
  *                 and either free it or call \c mbedtls_ssl_session_reset()
  *                 on it before re-using it for a new connection; the current

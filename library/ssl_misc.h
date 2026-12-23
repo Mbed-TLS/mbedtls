@@ -713,6 +713,7 @@ struct mbedtls_ssl_handshake_params {
 
 #if defined(MBEDTLS_SSL_ASYNC_PRIVATE)
     uint8_t async_in_progress; /*!< an asynchronous operation is in progress */
+    uint16_t async_signature_algorithm;
 #endif /* MBEDTLS_SSL_ASYNC_PRIVATE */
 
 #if defined(MBEDTLS_SSL_PROTO_DTLS)

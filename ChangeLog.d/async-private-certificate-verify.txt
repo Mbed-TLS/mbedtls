@@ -1,0 +1,6 @@
+Features
+   * With MBEDTLS_SSL_ASYNC_PRIVATE, the asynchronous private key callbacks
+     registered with mbedtls_ssl_conf_async_private_cb() now also sign the
+     CertificateVerify message of a TLS 1.2 client and of a TLS 1.3 client or
+     server. Previously only a TLS 1.2 server used them. This allows a client
+     to authenticate with a key in a secure element that signs asynchronously.

@@ -341,6 +341,10 @@
  * module to perform private key operations instead of performing the
  * operation inside the library.
  *
+ * The callbacks are used for the signature in the ServerKeyExchange message
+ * of a TLS 1.2 server, and for the signature in the CertificateVerify
+ * message of a TLS 1.2 client and of a TLS 1.3 client or server.
+ *
  * Requires: MBEDTLS_X509_CRT_PARSE_C
  */
 //#define MBEDTLS_SSL_ASYNC_PRIVATE

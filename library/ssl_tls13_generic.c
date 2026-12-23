@@ -975,6 +975,13 @@ static int ssl_tls13_write_certificate_verify_body(mbedtls_ssl_context *ssl,
         unsigned char verify_hash[PSA_HASH_MAX_SIZE];
         size_t verify_hash_len;
 
+#if defined(MBEDTLS_SSL_ASYNC_PRIVATE)
+        if (ssl->handshake->async_in_progress &&
+            *sig_alg != ssl->handshake->async_signature_algorithm) {
+            continue;
+        }
+#endif
+
         if (!mbedtls_ssl_sig_alg_is_offered(ssl, *sig_alg)) {
             continue;
         }
@@ -1004,6 +1011,40 @@ static int ssl_tls13_write_certificate_verify_body(mbedtls_ssl_context *ssl,
         }
 
         MBEDTLS_SSL_DEBUG_BUF(3, "verify hash", verify_hash, verify_hash_len);
+
+#if defined(MBEDTLS_SSL_ASYNC_PRIVATE)
+        if (ssl->conf->f_async_sign_start != NULL) {
+            if (!ssl->handshake->async_in_progress) {
+                ret = ssl->conf->f_async_sign_start(ssl, mbedtls_ssl_own_cert(ssl),
+                                                    md_alg, verify_hash, verify_hash_len);
+                if (ret != MBEDTLS_ERR_SSL_HW_ACCEL_FALLTHROUGH) {
+                    if (ret != 0 && ret != MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                        return ret;
+                    }
+                    ssl->handshake->async_in_progress = 1;
+                    ssl->handshake->async_signature_algorithm = *sig_alg;
+                    if (ret == MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                        return ret;
+                    }
+                }
+            } else {
+                ret = 0;
+            }
+
+            if (ret != MBEDTLS_ERR_SSL_HW_ACCEL_FALLTHROUGH) {
+                ret = ssl->conf->f_async_resume(ssl, p + 4, &signature_len,
+                                                (size_t) (end - (p + 4)));
+                if (ret != MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                    ssl->handshake->async_in_progress = 0;
+                    mbedtls_ssl_set_async_operation_data(ssl, NULL);
+                }
+                if (ret != 0) {
+                    return ret;
+                }
+                break;
+            }
+        }
+#endif
 
         if ((ret = mbedtls_pk_sign_ext((mbedtls_pk_sigalg_t) pk_type, own_key,
                                        md_alg, verify_hash, verify_hash_len,

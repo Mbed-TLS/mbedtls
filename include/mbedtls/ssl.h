@@ -962,9 +962,17 @@ typedef int mbedtls_ssl_cache_set_t(void *data,
  *                  to store an operation context for later retrieval
  *                  by the resume or cancel callback.
  *
+ *                  A TLS 1.2 server calls this function to sign its
+ *                  ServerKeyExchange message. A TLS 1.2 client and a TLS 1.3
+ *                  client or server call it to sign their CertificateVerify
+ *                  message. Use mbedtls_ssl_get_version_number() to find out
+ *                  which protocol version is being negotiated.
+ *
  * \note            For an RSA key, this function must produce a PKCS#1v1.5
  *                  signature in the standard format (like
- *                  #PSA_ALG_RSA_PKCS1V15_SIGN). \c md_alg is guaranteed to be
+ *                  #PSA_ALG_RSA_PKCS1V15_SIGN) in TLS 1.2, and an RSASSA-PSS
+ *                  signature (like #PSA_ALG_RSA_PSS with \c md_alg) in
+ *                  TLS 1.3. \c md_alg is guaranteed to be
  *                  a hash that is supported by the library.
  *
  * \note            For ECDSA signatures, the output format is the DER encoding

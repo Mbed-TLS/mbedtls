@@ -2705,6 +2705,12 @@ static int ssl_write_certificate_verify(mbedtls_ssl_context *ssl)
 
     MBEDTLS_SSL_DEBUG_MSG(2, ("=> write certificate verify"));
 
+#if defined(MBEDTLS_SSL_ASYNC_PRIVATE)
+    if (ssl->handshake->async_in_progress) {
+        goto resume_async_sign;
+    }
+#endif
+
 #if defined(MBEDTLS_SSL_ECP_RESTARTABLE_ENABLED)
     if (ssl->handshake->ecrs_enabled &&
         ssl->handshake->ecrs_state == ssl_ecrs_crt_vrfy_sign) {
@@ -2777,9 +2783,39 @@ sign:
     }
     ssl->out_msg[5] = mbedtls_ssl_sig_from_pk(mbedtls_ssl_own_key(ssl));
 
+    offset = 2;
+
+#if defined(MBEDTLS_SSL_ASYNC_PRIVATE)
+    if (ssl->conf->f_async_sign_start != NULL) {
+        ret = ssl->conf->f_async_sign_start(ssl, mbedtls_ssl_own_cert(ssl),
+                                            md_alg, hash_start, hashlen);
+        if (ret != MBEDTLS_ERR_SSL_HW_ACCEL_FALLTHROUGH) {
+            if (ret != 0 && ret != MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                return ret;
+            }
+            ssl->handshake->async_in_progress = 1;
+            if (ret == MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                return ret;
+            }
+
+resume_async_sign:
+            offset = 2;
+            ret = ssl->conf->f_async_resume(ssl, ssl->out_msg + 6 + offset,
+                                            &n, out_buf_len - 6 - offset);
+            if (ret != MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                ssl->handshake->async_in_progress = 0;
+                mbedtls_ssl_set_async_operation_data(ssl, NULL);
+            }
+            if (ret != 0) {
+                return ret;
+            }
+            goto signature_ready;
+        }
+    }
+#endif
+
     /* Info from md_alg will be used instead */
     hashlen = 0;
-    offset = 2;
 
 #if defined(MBEDTLS_SSL_ECP_RESTARTABLE_ENABLED)
     if (ssl->handshake->ecrs_enabled) {
@@ -2802,6 +2838,9 @@ sign:
         return ret;
     }
 
+#if defined(MBEDTLS_SSL_ASYNC_PRIVATE)
+signature_ready:
+#endif
     MBEDTLS_PUT_UINT16_BE(n, ssl->out_msg, offset + 4);
 
     ssl->out_msglen  = 6 + n + offset;

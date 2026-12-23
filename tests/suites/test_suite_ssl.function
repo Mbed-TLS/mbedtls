@@ -750,6 +750,123 @@ static void tls_tweak_in_msglen(void *ctx, int level,
 
 
 
+#if defined(MBEDTLS_SSL_ASYNC_PRIVATE) && \
+    defined(MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED)
+/* Asynchronous signature callbacks that sign with the endpoint's own key
+ * after a configurable number of resume calls. */
+typedef struct {
+    mbedtls_pk_context *key;
+    int pk_alg;
+    int start_ret;      /* Returned by the start callback */
+    int resume_delay;   /* Resume calls that report the operation in progress */
+    int resume_ret;     /* Returned by the last resume call, 0 to sign */
+    int start_calls;
+    int resume_calls;
+    int cancel_calls;
+    mbedtls_md_type_t md_alg;
+    unsigned char hash[PSA_HASH_MAX_SIZE];
+    size_t hash_len;
+} async_sign_test_context;
+
+static async_sign_test_context *async_sign_test_get_context(
+    mbedtls_ssl_context *ssl)
+{
+    return mbedtls_ssl_conf_get_async_config_data(
+        mbedtls_ssl_context_get_config(ssl));
+}
+
+static int async_sign_test_start(mbedtls_ssl_context *ssl,
+                                 mbedtls_x509_crt *cert,
+                                 mbedtls_md_type_t md_alg,
+                                 const unsigned char *hash,
+                                 size_t hash_len)
+{
+    async_sign_test_context *ctx = async_sign_test_get_context(ssl);
+    (void) cert;
+
+    ctx->start_calls++;
+    if (ctx->start_ret != 0 && ctx->start_ret != MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+        return ctx->start_ret;
+    }
+    if (hash_len > sizeof(ctx->hash)) {
+        return PSA_ERROR_INVALID_ARGUMENT;
+    }
+
+    ctx->md_alg = md_alg;
+    memcpy(ctx->hash, hash, hash_len);
+    ctx->hash_len = hash_len;
+    mbedtls_ssl_set_async_operation_data(ssl, ctx);
+    return ctx->start_ret;
+}
+
+static int async_sign_test_resume(mbedtls_ssl_context *ssl,
+                                  unsigned char *output,
+                                  size_t *output_len,
+                                  size_t output_size)
+{
+    async_sign_test_context *ctx = mbedtls_ssl_get_async_operation_data(ssl);
+    mbedtls_pk_sigalg_t sig_type = MBEDTLS_PK_SIGALG_ECDSA;
+
+    ctx->resume_calls++;
+    if (ctx->resume_calls <= ctx->resume_delay) {
+        return MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS;
+    }
+    if (ctx->resume_ret != 0) {
+        return ctx->resume_ret;
+    }
+
+    if (ctx->pk_alg == MBEDTLS_PK_RSA) {
+        sig_type = mbedtls_ssl_get_version_number(ssl) == MBEDTLS_SSL_VERSION_TLS1_3 ?
+                   MBEDTLS_PK_SIGALG_RSA_PSS : MBEDTLS_PK_SIGALG_RSA_PKCS1V15;
+    }
+    return mbedtls_pk_sign_ext(sig_type, ctx->key, ctx->md_alg,
+                               ctx->hash, ctx->hash_len,
+                               output, output_size, output_len);
+}
+
+static void async_sign_test_cancel(mbedtls_ssl_context *ssl)
+{
+    async_sign_test_get_context(ssl)->cancel_calls++;
+}
+
+/* Run the handshake on both endpoints until it is over on both sides, or
+ * until one of them fails. ASYNC_IN_PROGRESS is counted and the handshake
+ * is called again, which resumes the operation. */
+static int async_sign_test_handshake(mbedtls_ssl_context *async_ssl,
+                                     mbedtls_ssl_context *other_ssl,
+                                     int *in_progress, int max_steps)
+{
+    while (!mbedtls_ssl_is_handshake_over(async_ssl) ||
+           !mbedtls_ssl_is_handshake_over(other_ssl)) {
+        int ret;
+
+        if (--max_steps < 0) {
+            return -1;
+        }
+
+        if (!mbedtls_ssl_is_handshake_over(other_ssl)) {
+            ret = mbedtls_ssl_handshake(other_ssl);
+            if (ret != 0 && ret != MBEDTLS_ERR_SSL_WANT_READ &&
+                ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+                return ret;
+            }
+        }
+
+        if (!mbedtls_ssl_is_handshake_over(async_ssl)) {
+            ret = mbedtls_ssl_handshake(async_ssl);
+            if (ret == MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS) {
+                (*in_progress)++;
+            } else if (ret != 0 && ret != MBEDTLS_ERR_SSL_WANT_READ &&
+                       ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
+                return ret;
+            }
+        }
+    }
+
+    return 0;
+}
+#endif /* MBEDTLS_SSL_ASYNC_PRIVATE && MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED */
+
 /* END_HEADER */
 
 /* BEGIN_DEPENDENCIES
@@ -9370,6 +9487,154 @@ exit:
     mbedtls_free(output);
     psa_destroy_key(password_key);
     psa_pake_abort(&operation);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_ASYNC_PRIVATE:MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED */
+void handshake_async_sign(int version, int async_endpoint, int pk_alg,
+                          char *cipher, int start_ret, int resume_delay,
+                          int resume_ret, int expected_ret)
+{
+    enum { BUFFSIZE = 17000 };
+    mbedtls_test_ssl_endpoint server, client;
+    mbedtls_test_ssl_endpoint *async_ep, *other_ep;
+    mbedtls_test_handshake_test_options options;
+    async_sign_test_context ctx;
+    int in_progress = 0;
+    int signs_asynchronously =
+        start_ret == 0 || start_ret == MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS;
+
+    memset(&server, 0, sizeof(server));
+    memset(&client, 0, sizeof(client));
+    memset(&ctx, 0, sizeof(ctx));
+    mbedtls_test_init_handshake_options(&options);
+    options.pk_alg = pk_alg;
+    options.client_min_version = version;
+    options.client_max_version = version;
+    options.server_min_version = version;
+    options.server_max_version = version;
+    if (strlen(cipher) > 0) {
+        options.cipher = cipher;
+    }
+
+    async_ep = async_endpoint == MBEDTLS_SSL_IS_CLIENT ? &client : &server;
+    other_ep = async_endpoint == MBEDTLS_SSL_IS_CLIENT ? &server : &client;
+
+    PSA_INIT();
+
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init_conf(async_ep, async_endpoint,
+                                                   &options), 0);
+    ctx.key = async_ep->pkey;
+    ctx.pk_alg = pk_alg;
+    ctx.start_ret = start_ret;
+    ctx.resume_delay = resume_delay;
+    ctx.resume_ret = resume_ret;
+    mbedtls_ssl_conf_async_private_cb(&async_ep->conf, async_sign_test_start,
+                                      async_sign_test_resume,
+                                      async_sign_test_cancel, &ctx);
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init_ssl(async_ep, &options), 0);
+
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init(
+                   other_ep,
+                   async_endpoint == MBEDTLS_SSL_IS_CLIENT ?
+                   MBEDTLS_SSL_IS_SERVER : MBEDTLS_SSL_IS_CLIENT,
+                   &options), 0);
+
+    TEST_EQUAL(mbedtls_test_mock_socket_connect(&client.socket, &server.socket,
+                                                BUFFSIZE), 0);
+
+    TEST_EQUAL(async_sign_test_handshake(&async_ep->ssl, &other_ep->ssl,
+                                         &in_progress, 1000), expected_ret);
+
+    TEST_EQUAL(ctx.start_calls, 1);
+    TEST_EQUAL(ctx.cancel_calls, 0);
+    if (signs_asynchronously) {
+        TEST_EQUAL(ctx.resume_calls, resume_delay + 1);
+        TEST_EQUAL(in_progress, resume_delay +
+                   (start_ret == MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS ? 1 : 0));
+    } else {
+        TEST_EQUAL(ctx.resume_calls, 0);
+        TEST_EQUAL(in_progress, 0);
+    }
+
+    if (expected_ret == 0) {
+        TEST_EQUAL(mbedtls_ssl_get_version_number(&client.ssl), version);
+    }
+
+exit:
+    mbedtls_test_free_handshake_options(&options);
+    mbedtls_test_ssl_endpoint_free(&server);
+    mbedtls_test_ssl_endpoint_free(&client);
+    PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_ASYNC_PRIVATE:MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED */
+void handshake_async_sign_cancel(int version, int async_endpoint, int pk_alg,
+                                 char *cipher)
+{
+    enum { BUFFSIZE = 17000 };
+    mbedtls_test_ssl_endpoint server, client;
+    mbedtls_test_ssl_endpoint *async_ep, *other_ep;
+    mbedtls_test_handshake_test_options options;
+    async_sign_test_context ctx;
+    int in_progress = 0;
+
+    memset(&server, 0, sizeof(server));
+    memset(&client, 0, sizeof(client));
+    memset(&ctx, 0, sizeof(ctx));
+    mbedtls_test_init_handshake_options(&options);
+    options.pk_alg = pk_alg;
+    options.client_min_version = version;
+    options.client_max_version = version;
+    options.server_min_version = version;
+    options.server_max_version = version;
+    if (strlen(cipher) > 0) {
+        options.cipher = cipher;
+    }
+
+    async_ep = async_endpoint == MBEDTLS_SSL_IS_CLIENT ? &client : &server;
+    other_ep = async_endpoint == MBEDTLS_SSL_IS_CLIENT ? &server : &client;
+
+    PSA_INIT();
+
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init_conf(async_ep, async_endpoint,
+                                                   &options), 0);
+    ctx.key = async_ep->pkey;
+    ctx.pk_alg = pk_alg;
+    ctx.start_ret = MBEDTLS_ERR_SSL_ASYNC_IN_PROGRESS;
+    ctx.resume_delay = 1000;
+    mbedtls_ssl_conf_async_private_cb(&async_ep->conf, async_sign_test_start,
+                                      async_sign_test_resume,
+                                      async_sign_test_cancel, &ctx);
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init_ssl(async_ep, &options), 0);
+
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init(
+                   other_ep,
+                   async_endpoint == MBEDTLS_SSL_IS_CLIENT ?
+                   MBEDTLS_SSL_IS_SERVER : MBEDTLS_SSL_IS_CLIENT,
+                   &options), 0);
+
+    TEST_EQUAL(mbedtls_test_mock_socket_connect(&client.socket, &server.socket,
+                                                BUFFSIZE), 0);
+
+    /* The signature never completes, so the handshake runs out of steps. */
+    TEST_EQUAL(async_sign_test_handshake(&async_ep->ssl, &other_ep->ssl,
+                                         &in_progress, 100), -1);
+    TEST_EQUAL(ctx.start_calls, 1);
+    TEST_ASSERT(in_progress > 1);
+    TEST_EQUAL(ctx.cancel_calls, 0);
+
+    /* Resetting the session frees the handshake, which cancels the
+     * pending operation. */
+    TEST_EQUAL(mbedtls_ssl_session_reset(&async_ep->ssl), 0);
+    TEST_EQUAL(ctx.cancel_calls, 1);
+
+exit:
+    mbedtls_test_free_handshake_options(&options);
+    mbedtls_test_ssl_endpoint_free(&server);
+    mbedtls_test_ssl_endpoint_free(&client);
     PSA_DONE();
 }
 /* END_CASE */

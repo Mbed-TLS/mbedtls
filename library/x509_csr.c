@@ -366,7 +366,7 @@ static int mbedtls_x509_csr_parse_der_internal(mbedtls_x509_csr *csr,
         return MBEDTLS_ERROR_ADD(MBEDTLS_ERR_X509_INVALID_FORMAT, ret);
     }
 
-    if ((ret = mbedtls_x509_get_name(&p, p + len, &csr->subject)) != 0) {
+    if (len && (ret = mbedtls_x509_get_name(&p, p + len, &csr->subject)) != 0) {
         mbedtls_x509_csr_free(csr);
         return ret;
     }

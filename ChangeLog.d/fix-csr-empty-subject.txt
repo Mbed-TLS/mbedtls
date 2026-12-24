@@ -1,0 +1,4 @@
+Bugfix
+   * Fix mbedtls_x509_csr_parse() rejecting a certification request whose
+     subject is an empty sequence, such as a request carrying only a
+     subjectAltName extension.

@@ -265,6 +265,11 @@ static int ssl_write_max_fragment_length_ext(mbedtls_ssl_context *ssl,
 
     *olen = 5;
 
+#if defined(MBEDTLS_SSL_PROTO_TLS1_3)
+    mbedtls_ssl_tls13_set_hs_sent_ext_mask(
+        ssl, MBEDTLS_TLS_EXT_MAX_FRAGMENT_LENGTH);
+#endif /* MBEDTLS_SSL_PROTO_TLS1_3 */
+
     return 0;
 }
 #endif /* MBEDTLS_SSL_MAX_FRAGMENT_LENGTH */

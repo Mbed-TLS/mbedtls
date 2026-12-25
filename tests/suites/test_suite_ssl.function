@@ -8209,6 +8209,60 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_DTLS:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_SRV_C:PSA_WANT_ECC_SECP_R1_384:PSA_WANT_ALG_SHA_256:MBEDTLS_CAN_HANDLE_RSA_TEST_KEY */
+void dtls_invalid_ccs(int state, data_t *record, int expected_ret)
+{
+    /* Inject a record when the server reaches the given state. If the server
+     * discards it, check that the handshake still completes, even with a
+     * retransmission. */
+    enum { BUFFSIZE = 16384 };
+    mbedtls_test_ssl_endpoint server, client;
+    mbedtls_platform_zeroize(&server, sizeof(server));
+    mbedtls_platform_zeroize(&client, sizeof(client));
+    mbedtls_test_handshake_test_options options;
+    mbedtls_test_init_handshake_options(&options);
+
+    PSA_INIT();
+
+    options.dtls = 1;
+
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init(&client, MBEDTLS_SSL_IS_CLIENT,
+                                              &options), 0);
+    TEST_EQUAL(mbedtls_test_ssl_endpoint_init(&server, MBEDTLS_SSL_IS_SERVER,
+                                              &options), 0);
+    TEST_EQUAL(mbedtls_test_ssl_dtls_join_endpoints(&client, &server), 0);
+    TEST_EQUAL(mbedtls_test_mock_socket_connect(&client.socket, &server.socket,
+                                                BUFFSIZE), 0);
+
+    TEST_EQUAL(mbedtls_test_move_handshake_to_state(&server.ssl, &client.ssl,
+                                                    state), 0);
+
+    TEST_EQUAL(mbedtls_test_mock_tcp_send_msg(&client.dtls_context,
+                                              record->x, record->len),
+               (int) record->len);
+    TEST_EQUAL(mbedtls_ssl_handshake_step(&server.ssl), expected_ret);
+
+    if (expected_ret == MBEDTLS_ERR_SSL_WANT_READ) {
+        /* Lose the server's first flight and have the client retransmit. */
+        while (mbedtls_test_mock_tcp_recv_msg(&client.dtls_context,
+                                              NULL, BUFFSIZE) > 0) {
+        }
+        TEST_EQUAL(mbedtls_ssl_resend(&client.ssl), 0);
+
+        TEST_EQUAL(mbedtls_test_move_handshake_to_state(
+                       &client.ssl, &server.ssl, MBEDTLS_SSL_HANDSHAKE_OVER), 0);
+        TEST_EQUAL(mbedtls_test_move_handshake_to_state(
+                       &server.ssl, &client.ssl, MBEDTLS_SSL_HANDSHAKE_OVER), 0);
+    }
+
+exit:
+    mbedtls_test_free_handshake_options(&options);
+    mbedtls_test_ssl_endpoint_free(&server);
+    mbedtls_test_ssl_endpoint_free(&client);
+    PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_3:MBEDTLS_DEBUG_C:MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED:MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_EPHEMERAL_ENABLED:PSA_WANT_ALG_SHA_256:PSA_WANT_ECC_SECP_R1_256:PSA_WANT_ECC_SECP_R1_384:PSA_WANT_KEY_TYPE_ECC_KEY_PAIR_IMPORT:PSA_WANT_ALG_ECDSA_ANY */
 void send_large_fragmented_hello(int hs_len_int, int first_frag_content_len_int,
                                  char *log_pattern, int expected_ret)

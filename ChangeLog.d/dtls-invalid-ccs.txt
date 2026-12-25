@@ -1,0 +1,4 @@
+Bugfix
+   * Fix DTLS 1.2 handshakes failing when receiving an invalid ChangeCipherSpec
+     record, which an attacker could inject. Reported by RIeFre.
+     Fixes #11157.

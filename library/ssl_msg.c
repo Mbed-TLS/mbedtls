@@ -4932,16 +4932,22 @@ int mbedtls_ssl_handle_message_type(mbedtls_ssl_context *ssl)
     }
 
     if (ssl->in_msgtype == MBEDTLS_SSL_MSG_CHANGE_CIPHER_SPEC) {
+        /* In DTLS, silently discard invalid records, except when expecting
+         * the ClientHello: see the comment in ssl_get_next_record(). */
+        ret = (ssl->conf->transport == MBEDTLS_SSL_TRANSPORT_DATAGRAM &&
+               ssl->state != MBEDTLS_SSL_CLIENT_HELLO) ?
+              MBEDTLS_ERR_SSL_CONTINUE_PROCESSING : MBEDTLS_ERR_SSL_INVALID_RECORD;
+
         if (ssl->in_msglen != 1) {
             MBEDTLS_SSL_DEBUG_MSG(1, ("invalid CCS message, len: %" MBEDTLS_PRINTF_SIZET,
                                       ssl->in_msglen));
-            return MBEDTLS_ERR_SSL_INVALID_RECORD;
+            return ret;
         }
 
         if (ssl->in_msg[0] != 1) {
             MBEDTLS_SSL_DEBUG_MSG(1, ("invalid CCS message, content: %02x",
                                       ssl->in_msg[0]));
-            return MBEDTLS_ERR_SSL_INVALID_RECORD;
+            return ret;
         }
 
 #if defined(MBEDTLS_SSL_PROTO_DTLS)

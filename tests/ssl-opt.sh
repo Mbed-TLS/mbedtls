@@ -4879,6 +4879,17 @@ run_test    "Max fragment length: DTLS client, larger message" \
             -c "found max_fragment_length extension" \
             -c "fragment larger than.*maximum"
 
+requires_openssl_next
+requires_config_enabled MBEDTLS_SSL_MAX_FRAGMENT_LENGTH
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_3
+run_test    "Max fragment length: TLS 1.3 openssl server answers the extension" \
+            "$O_SRV -tls1_3" \
+            "$P_CLI debug_level=3 max_frag_len=2048" \
+            0 \
+            -c "client hello, adding max_fragment_length extension" \
+            -c "EncryptedExtensions: max_fragment_length(1) extension received." \
+            -C "max_fragment_length(1) extension is unsupported."
+
 # Tests for Record Size Limit extension
 
 requires_gnutls_tls1_3

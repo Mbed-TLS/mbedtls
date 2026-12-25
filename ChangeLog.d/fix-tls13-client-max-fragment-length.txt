@@ -1,0 +1,6 @@
+Bugfix
+   * Fix a TLS 1.3 client aborting the handshake with an
+     unsupported_extension alert when it offered both TLS 1.2 and
+     TLS 1.3, had max_fragment_length configured, and the server
+     answered that extension in EncryptedExtensions. Reported by
+     mmikki-agent in #11161.

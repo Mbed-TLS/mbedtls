@@ -284,6 +284,9 @@ mbedtls_x509_string_to_names:"C=NL, 2.5.4.10=#03084F6666737061726B, OU=PolarSSL"
 X509 Round trip test (numercoid hexstring output for unknown OID)
 mbedtls_x509_string_to_names:"C=NL, 2.5.4.10.234.532=#0C084F6666737061726B, OU=PolarSSL":"C=NL, 2.5.4.10.234.532=#0C084F6666737061726B, OU=PolarSSL":0:0
 
+X509 CRT setters reject invalid parameters
+x509_set_invalid_parameters:
+
 Check max serial length
 x509_set_serial_check:
 

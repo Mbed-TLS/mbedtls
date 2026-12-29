@@ -7212,6 +7212,9 @@ int mbedtls_ssl_parse_certificate(mbedtls_ssl_context *ssl)
         ssl->session_negotiate->verify_result = MBEDTLS_X509_BADCERT_MISSING;
 
         if (authmode != MBEDTLS_SSL_VERIFY_OPTIONAL) {
+            mbedtls_ssl_send_alert_message(ssl,
+                                           MBEDTLS_SSL_ALERT_LEVEL_FATAL,
+                                           MBEDTLS_SSL_ALERT_MSG_HANDSHAKE_FAILURE);
             ret = MBEDTLS_ERR_SSL_NO_CLIENT_CERTIFICATE;
         }
 

@@ -39,7 +39,8 @@ extern "C" {
 typedef struct mbedtls_x509_crl_entry {
     /** Direct access to the whole entry inside the containing buffer. */
     mbedtls_x509_buf raw;
-    /** The serial number of the revoked certificate. */
+    /** The serial number of the revoked certificate.
+     * Redundant leading octets of the encoding are not included. */
     mbedtls_x509_buf serial;
     /** The revocation date of this entry. */
     mbedtls_x509_time revocation_date;

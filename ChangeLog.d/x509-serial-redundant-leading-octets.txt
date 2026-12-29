@@ -1,0 +1,7 @@
+Bugfix
+   * Fix mbedtls_x509_crt_is_revoked() not matching a certificate against a
+     CRL entry when the serial number of one of them is encoded with a
+     redundant leading octet, such as 00 7f or ff 80 instead of 7f or 80.
+     Such a serial number is now exposed in mbedtls_x509_crt and
+     mbedtls_x509_crl_entry without the redundant octets. Parsing still
+     accepts these certificates and CRLs, and the raw encoding is unchanged.

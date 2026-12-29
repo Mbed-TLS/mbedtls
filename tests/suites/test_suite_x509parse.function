@@ -1703,6 +1703,44 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_X509_USE_C */
+void x509_get_serial(data_t *der, data_t *exp_serial)
+{
+    unsigned char *p = der->x;
+    mbedtls_x509_buf serial;
+
+    USE_PSA_INIT();
+    memset(&serial, 0x00, sizeof(serial));
+
+    TEST_EQUAL(mbedtls_x509_get_serial(&p, der->x + der->len, &serial), 0);
+    TEST_ASSERT(p == der->x + der->len);
+    TEST_MEMORY_COMPARE(serial.p, serial.len, exp_serial->x, exp_serial->len);
+exit:
+    USE_PSA_DONE();
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_PARSE_C:MBEDTLS_X509_CRL_PARSE_C */
+void x509_crt_is_revoked_serial(data_t *crt_der, data_t *crl_der, int exp_revoked)
+{
+    mbedtls_x509_crt crt;
+    mbedtls_x509_crl crl;
+
+    mbedtls_x509_crt_init(&crt);
+    mbedtls_x509_crl_init(&crl);
+    USE_PSA_INIT();
+
+    TEST_EQUAL(mbedtls_x509_crt_parse_der(&crt, crt_der->x, crt_der->len), 0);
+    TEST_EQUAL(mbedtls_x509_crl_parse_der(&crl, crl_der->x, crl_der->len), 0);
+    TEST_EQUAL(mbedtls_x509_crt_is_revoked(&crt, &crl), exp_revoked);
+
+exit:
+    mbedtls_x509_crt_free(&crt);
+    mbedtls_x509_crl_free(&crl);
+    USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_PARSE_C:MBEDTLS_X509_RSASSA_PSS_SUPPORT */
 void x509_parse_rsassa_pss_params(data_t *params, int params_tag,
                                   int ref_msg_md, int ref_mgf_md,

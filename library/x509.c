@@ -884,6 +884,97 @@ int mbedtls_oid_get_numeric_string(char *buf, size_t size,
     return (int) (size - n);
 }
 
+static int x509_append_bytes(char **p, size_t *n, const char *src, size_t len)
+{
+    if (len >= *n) {
+        return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+    }
+    memcpy(*p, src, len);
+    *p += len;
+    *n -= len;
+    **p = '\0';
+    return 0;
+}
+
+static int x509_dn_is_always_escaped(unsigned char c)
+{
+    /* Special characters from RFC 4514 Section 2.4:
+     * '"' (34), '+' (43), ',' (44), ';' (59), '<' (60), '=' (61), '>' (62),
+     * and backslash (92). The first seven satisfy (c - 32) in [0, 31],
+     * packed into a 32-bit mask (0x78001804u); backslash is checked
+     * separately to avoid 64-bit shifts on 32-bit embedded targets. */
+    const uint32_t low_mask =
+        (UINT32_C(1) << ('"' - 32)) |
+        (UINT32_C(1) << ('+' - 32)) |
+        (UINT32_C(1) << (',' - 32)) |
+        (UINT32_C(1) << (';' - 32)) |
+        (UINT32_C(1) << ('<' - 32)) |
+        (UINT32_C(1) << ('=' - 32)) |
+        (UINT32_C(1) << ('>' - 32));
+    uint32_t d = (uint32_t) c - 32u;
+    uint32_t mask = (d < 32u) ? low_mask : 0u;
+
+    return (int) (((mask >> (d & 31u)) & 1u) | (uint32_t) (c == '\\'));
+}
+
+static int x509_dn_format_value(char *dst, size_t dst_size,
+                                const unsigned char *val, size_t val_len)
+{
+    const size_t max_len = MBEDTLS_X509_MAX_DN_NAME_SIZE - 1;
+    const size_t cap = dst_size - 1;
+    size_t i, j = 0;
+
+    /* Format directly into dst while continuing validation up to max_len so an
+     * embedded NUL byte still reports MBEDTLS_ERR_X509_INVALID_NAME even when
+     * dst is smaller than the full formatted value. */
+    for (i = 0; i < val_len; i++) {
+        unsigned char c;
+
+        if (j >= max_len) {
+            return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+        }
+
+        c = val[i];
+        if (c >= 32 && c < 127) {
+            if (x509_dn_is_always_escaped(c) ||
+                (c == ' ' && (i == 0 || i == val_len - 1)) ||
+                (c == '#' && i == 0)) {
+                if (j + 1 >= max_len) {
+                    return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+                }
+                if (j + 1 < cap) {
+                    dst[j] = '\\';
+                    dst[j + 1] = (char) c;
+                }
+                j += 2;
+            } else {
+                if (j < cap) {
+                    dst[j] = (char) c;
+                }
+                j++;
+            }
+        } else if (c == '\0') {
+            return MBEDTLS_ERR_X509_INVALID_NAME;
+        } else {
+            if (j + 3 >= max_len) {
+                return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+            }
+            if (j + 2 < cap) {
+                dst[j] = '\\';
+                dst[j + 1] = nibble_to_hex_digit(c >> 4);
+                dst[j + 2] = nibble_to_hex_digit(c & 0x0F);
+            }
+            j += 3;
+        }
+    }
+
+    if (j >= dst_size) {
+        return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+    }
+    dst[j] = '\0';
+    return (int) j;
+}
+
 /*
  * Store the name in printable form into buf; no more
  * than size characters will be written
@@ -891,18 +982,15 @@ int mbedtls_oid_get_numeric_string(char *buf, size_t size,
 int mbedtls_x509_dn_gets(char *buf, size_t size, const mbedtls_x509_name *dn)
 {
     int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    size_t i, j, n, asn1_len_size, asn1_tag_size, asn1_tag_len_buf_start;
+    size_t i, n, asn1_len_size, asn1_tag_size, asn1_tag_len_buf_start;
     /* 6 is enough as our asn1 write functions only write one byte for the tag and at most five bytes for the length*/
     unsigned char asn1_tag_len_buf[6];
     unsigned char *asn1_len_p;
     unsigned char c, merge = 0;
     const mbedtls_x509_name *name;
     const char *short_name = NULL;
-    char lowbits, highbits;
-    char s[MBEDTLS_X509_MAX_DN_NAME_SIZE], *p;
+    char *p;
     int print_hexstring;
-
-    memset(s, 0, sizeof(s));
 
     name = dn;
     p = buf;
@@ -920,100 +1008,90 @@ int mbedtls_x509_dn_gets(char *buf, size_t size, const mbedtls_x509_name *dn)
         }
 
         if (name != dn) {
-            ret = mbedtls_snprintf(p, n, merge ? " + " : ", ");
-            MBEDTLS_X509_SAFE_SNPRINTF;
+            ret = x509_append_bytes(&p, &n, merge ? " + " : ", ", merge ? 3 : 2);
+            if (ret != 0) {
+                return ret;
+            }
         }
 
         print_hexstring = (name->val.tag != MBEDTLS_ASN1_UTF8_STRING) &&
                           (name->val.tag != MBEDTLS_ASN1_PRINTABLE_STRING) &&
                           (name->val.tag != MBEDTLS_ASN1_IA5_STRING);
 
-        if ((ret = mbedtls_x509_oid_get_attr_short_name(&name->oid, &short_name)) == 0) {
-            ret = mbedtls_snprintf(p, n, "%s=", short_name);
+        if (mbedtls_x509_oid_get_attr_short_name(&name->oid, &short_name) == 0) {
+            size_t key_len = strlen(short_name);
+            if (key_len >= n - 1) {
+                return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+            }
+            memcpy(p, short_name, key_len);
+            p[key_len] = '=';
+            p += key_len + 1;
+            n -= key_len + 1;
+            *p = '\0';
         } else {
             if ((ret = mbedtls_oid_get_numeric_string(p, n, &name->oid)) > 0) {
-                n -= ret;
-                p += ret;
-                ret = mbedtls_snprintf(p, n, "=");
+                n -= (size_t) ret;
+                p += (size_t) ret;
+                if (n <= 1) {
+                    return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+                }
+                *p++ = '=';
+                n--;
+                *p = '\0';
                 print_hexstring = 1;
             } else if (ret == PSA_ERROR_BUFFER_TOO_SMALL) {
                 return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
             } else {
-                ret = mbedtls_snprintf(p, n, "\?\?=");
+                ret = x509_append_bytes(&p, &n, "\?\?=", 3);
+                if (ret != 0) {
+                    return ret;
+                }
             }
         }
-        MBEDTLS_X509_SAFE_SNPRINTF;
 
         if (print_hexstring) {
-            s[0] = '#';
+            size_t hdr_len, out_len;
 
             asn1_len_p = asn1_tag_len_buf + sizeof(asn1_tag_len_buf);
             if ((ret = mbedtls_asn1_write_len(&asn1_len_p, asn1_tag_len_buf, name->val.len)) < 0) {
                 return MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
             }
-            asn1_len_size = ret;
+            asn1_len_size = (size_t) ret;
             if ((ret = mbedtls_asn1_write_tag(&asn1_len_p, asn1_tag_len_buf, name->val.tag)) < 0) {
                 return MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
             }
-            asn1_tag_size = ret;
-            asn1_tag_len_buf_start = sizeof(asn1_tag_len_buf) - asn1_len_size - asn1_tag_size;
-            for (i = 0, j = 1; i < asn1_len_size + asn1_tag_size; i++) {
-                if (j + 1 >= sizeof(s) - 1) {
-                    return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
-                }
-                c = asn1_tag_len_buf[asn1_tag_len_buf_start+i];
-                lowbits = (c & 0x0F);
-                highbits = c >> 4;
-                s[j++] = nibble_to_hex_digit(highbits);
-                s[j++] = nibble_to_hex_digit(lowbits);
+            asn1_tag_size = (size_t) ret;
+            hdr_len = asn1_len_size + asn1_tag_size;
+            if (name->val.len > (MBEDTLS_X509_MAX_DN_NAME_SIZE - 2) / 2 - hdr_len) {
+                return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+            }
+            out_len = 1 + 2 * (hdr_len + name->val.len);
+            if (out_len >= n) {
+                return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+            }
+
+            asn1_tag_len_buf_start = sizeof(asn1_tag_len_buf) - hdr_len;
+            *p++ = '#';
+            for (i = 0; i < hdr_len; i++) {
+                c = asn1_tag_len_buf[asn1_tag_len_buf_start + i];
+                *p++ = nibble_to_hex_digit(c >> 4);
+                *p++ = nibble_to_hex_digit(c & 0x0F);
             }
             for (i = 0; i < name->val.len; i++) {
-                if (j + 1 >= sizeof(s) - 1) {
-                    return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
-                }
                 c = name->val.p[i];
-                lowbits = (c & 0x0F);
-                highbits = c >> 4;
-                s[j++] = nibble_to_hex_digit(highbits);
-                s[j++] = nibble_to_hex_digit(lowbits);
+                *p++ = nibble_to_hex_digit(c >> 4);
+                *p++ = nibble_to_hex_digit(c & 0x0F);
             }
+            *p = '\0';
+            n -= out_len;
         } else {
-            for (i = 0, j = 0; i < name->val.len; i++, j++) {
-                if (j >= sizeof(s) - 1) {
-                    return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
-                }
-
-                c = name->val.p[i];
-                // Special characters requiring escaping, RFC 4514 Section 2.4
-                if (c == '\0') {
-                    return MBEDTLS_ERR_X509_INVALID_NAME;
-                } else {
-                    if (strchr(",=+<>;\"\\", c) ||
-                        ((i == 0) && strchr("# ", c)) ||
-                        ((i == name->val.len-1) && (c == ' '))) {
-                        if (j + 1 >= sizeof(s) - 1) {
-                            return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
-                        }
-                        s[j++] = '\\';
-                    }
-                }
-                if (c < 32 || c >= 127) {
-                    if (j + 3 >= sizeof(s) - 1) {
-                        return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
-                    }
-                    s[j++] = '\\';
-                    lowbits = (c & 0x0F);
-                    highbits = c >> 4;
-                    s[j++] = nibble_to_hex_digit(highbits);
-                    s[j] = nibble_to_hex_digit(lowbits);
-                } else {
-                    s[j] = c;
-                }
+            ret = x509_dn_format_value(p, n, name->val.p, name->val.len);
+            if (ret < 0) {
+                return ret;
             }
+            p += (size_t) ret;
+            n -= (size_t) ret;
         }
-        s[j] = '\0';
-        ret = mbedtls_snprintf(p, n, "%s", s);
-        MBEDTLS_X509_SAFE_SNPRINTF;
 
         merge = name->next_merged;
         name = name->next;
@@ -1028,32 +1106,42 @@ int mbedtls_x509_dn_gets(char *buf, size_t size, const mbedtls_x509_name *dn)
  */
 int mbedtls_x509_serial_gets(char *buf, size_t size, const mbedtls_x509_buf *serial)
 {
-    int ret = MBEDTLS_ERR_ERROR_CORRUPTION_DETECTED;
-    size_t i, n, nr;
+    size_t i, nr, start, count, total;
     char *p;
+    unsigned char c;
+
+    if (serial->len == 0) {
+        return 0;
+    }
+
+    nr = (serial->len <= 32) ? serial->len : 28;
+    start = (nr > 1 && serial->p[0] == 0x0) ? 1 : 0;
+    count = nr - start;
+    total = 3 * count - 1 + ((nr != serial->len) ? 4 : 0);
+
+    if (total >= size) {
+        return MBEDTLS_ERR_X509_BUFFER_TOO_SMALL;
+    }
 
     p = buf;
-    n = size;
+    c = serial->p[start];
+    *p++ = nibble_to_hex_digit(c >> 4);
+    *p++ = nibble_to_hex_digit(c & 0x0F);
 
-    nr = (serial->len <= 32)
-        ? serial->len  : 28;
-
-    for (i = 0; i < nr; i++) {
-        if (i == 0 && nr > 1 && serial->p[i] == 0x0) {
-            continue;
-        }
-
-        ret = mbedtls_snprintf(p, n, "%02X%s",
-                               serial->p[i], (i < nr - 1) ? ":" : "");
-        MBEDTLS_X509_SAFE_SNPRINTF;
+    for (i = start + 1; i < nr; i++) {
+        c = serial->p[i];
+        *p++ = ':';
+        *p++ = nibble_to_hex_digit(c >> 4);
+        *p++ = nibble_to_hex_digit(c & 0x0F);
     }
 
     if (nr != serial->len) {
-        ret = mbedtls_snprintf(p, n, "....");
-        MBEDTLS_X509_SAFE_SNPRINTF;
+        memcpy(p, "....", 4);
+        p += 4;
     }
+    *p = '\0';
 
-    return (int) (size - n);
+    return (int) total;
 }
 
 #if !defined(MBEDTLS_X509_REMOVE_INFO)

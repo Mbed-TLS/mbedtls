@@ -462,6 +462,48 @@ mbedtls_x509_dn_gets:"../framework/data_files/server1.asciichars.crt":"subject":
 X509 Get Distinguished Name: empty
 mbedtls_x509_dn_gets:"":"empty":""
 
+X509 Get Serial: empty
+mbedtls_x509_serial_gets:"":""
+
+X509 Get Serial: single zero byte
+mbedtls_x509_serial_gets:"00":"00"
+
+X509 Get Serial: single non-zero byte
+mbedtls_x509_serial_gets:"0F":"0F"
+
+X509 Get Serial: leading zero stripped
+mbedtls_x509_serial_gets:"00A50F":"A5\:0F"
+
+X509 Get Serial: double leading zero strips only first
+mbedtls_x509_serial_gets:"000001":"00\:01"
+
+X509 Get Serial: 20 bytes RFC 5280
+mbedtls_x509_serial_gets:"0102030405060708090A0B0C0D0E0F1011121314":"01\:02\:03\:04\:05\:06\:07\:08\:09\:0A\:0B\:0C\:0D\:0E\:0F\:10\:11\:12\:13\:14"
+
+X509 Get Serial: 32 bytes exact limit without ellipsis
+mbedtls_x509_serial_gets:"0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F20":"01\:02\:03\:04\:05\:06\:07\:08\:09\:0A\:0B\:0C\:0D\:0E\:0F\:10\:11\:12\:13\:14\:15\:16\:17\:18\:19\:1A\:1B\:1C\:1D\:1E\:1F\:20"
+
+X509 Get Serial: 33 bytes truncated to 28 with ellipsis
+mbedtls_x509_serial_gets:"0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2021":"01\:02\:03\:04\:05\:06\:07\:08\:09\:0A\:0B\:0C\:0D\:0E\:0F\:10\:11\:12\:13\:14\:15\:16\:17\:18\:19\:1A\:1B\:1C...."
+
+X509 Get Serial: 33 bytes with leading zero truncated with ellipsis
+mbedtls_x509_serial_gets:"0002030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2021":"02\:03\:04\:05\:06\:07\:08\:09\:0A\:0B\:0C\:0D\:0E\:0F\:10\:11\:12\:13\:14\:15\:16\:17\:18\:19\:1A\:1B\:1C...."
+
+X509 Get DN Value: all RFC 4514 special characters and boundaries
+mbedtls_x509_dn_gets_val:MBEDTLS_ASN1_UTF8_STRING:"2023612C623D632B643C653E663B6722685C69017FFF20":-1:0:"CN=\\ #a\\,b\\=c\\+d\\<e\\>f\\;g\\\"h\\\\i\\01\\7F\\FF\\ "
+
+X509 Get DN Value: internal hash and space unescaped
+mbedtls_x509_dn_gets_val:MBEDTLS_ASN1_UTF8_STRING:"612362206323":-1:0:"CN=a#b c#"
+
+X509 Get DN Value: embedded NUL with small buffer returns INVALID_NAME
+mbedtls_x509_dn_gets_val:MBEDTLS_ASN1_UTF8_STRING:"68656C6C6F20776F726C64007461696C":8:MBEDTLS_ERR_X509_INVALID_NAME:""
+
+X509 Get DN Value: non-string tag formatted as hexstring
+mbedtls_x509_dn_gets_val:MBEDTLS_ASN1_T61_STRING:"AB0F":-1:0:"CN=#1402AB0F"
+
+X509 Get DN Value: exhaustive byte classification and length boundaries
+mbedtls_x509_dn_gets_boundaries:
+
 X509 Get Modified DN #1
 depends_on:MBEDTLS_PEM_PARSE_C:PSA_WANT_KEY_TYPE_RSA_PUBLIC_KEY:PSA_WANT_ALG_SHA_1
 mbedtls_x509_dn_gets_subject_replace:"../framework/data_files/server1.crt":"Modified":"C=NL, O=Modified, CN=PolarSSL Server 1":0

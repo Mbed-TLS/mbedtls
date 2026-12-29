@@ -978,6 +978,207 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_X509_USE_C */
+void mbedtls_x509_serial_gets(data_t *serial_data, char *expected)
+{
+    mbedtls_x509_buf serial = {
+        MBEDTLS_ASN1_INTEGER,
+        serial_data->len,
+        serial_data->x,
+    };
+    size_t output_length = strlen(expected);
+    char *buf = NULL;
+    char large_buf[256];
+
+    if (serial_data->len == 0) {
+        TEST_EQUAL(mbedtls_x509_serial_gets(NULL, 0, &serial), 0);
+        TEST_EQUAL(mbedtls_x509_serial_gets(large_buf, sizeof(large_buf), &serial), 0);
+        goto exit;
+    }
+
+    /* Large buffer */
+    memset(large_buf, '~', sizeof(large_buf));
+    TEST_EQUAL(mbedtls_x509_serial_gets(large_buf, sizeof(large_buf), &serial),
+               (int) output_length);
+    TEST_EQUAL(large_buf[output_length], '\0');
+    TEST_MEMORY_COMPARE(large_buf, output_length, expected, output_length);
+
+    /* Exact fit */
+    TEST_CALLOC(buf, output_length + 1);
+    memset(buf, '~', output_length + 1);
+    TEST_EQUAL(mbedtls_x509_serial_gets(buf, output_length + 1, &serial),
+               (int) output_length);
+    TEST_EQUAL(buf[output_length], '\0');
+    TEST_MEMORY_COMPARE(buf, output_length, expected, output_length);
+    mbedtls_free(buf);
+    buf = NULL;
+
+    /* Buffer too small (0 .. output_length) */
+    for (size_t output_size = 0; output_size <= output_length; output_size++) {
+        TEST_CALLOC(buf, output_size);
+        TEST_EQUAL(mbedtls_x509_serial_gets(buf, output_size, &serial),
+                   MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+        mbedtls_free(buf);
+        buf = NULL;
+    }
+
+exit:
+    mbedtls_free(buf);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_X509_USE_C */
+void mbedtls_x509_dn_gets_val(int tag, data_t *val_data,
+                              int buf_size, int exp_ret, char *expected)
+{
+    static unsigned char oid_cn[] = { 0x55, 0x04, 0x03 };
+    mbedtls_x509_name dn = {
+        { MBEDTLS_ASN1_OID, sizeof(oid_cn), oid_cn },
+        { tag, val_data->len, val_data->x },
+        NULL,
+        0,
+    };
+    char *buf = NULL;
+
+    if (buf_size >= 0) {
+        TEST_CALLOC(buf, (size_t) buf_size);
+        int ret = mbedtls_x509_dn_gets(buf, (size_t) buf_size, &dn);
+        TEST_EQUAL(ret, exp_ret);
+        if (exp_ret >= 0) {
+            TEST_EQUAL((size_t) ret, strlen(expected));
+            TEST_EQUAL(buf[ret], '\0');
+            TEST_MEMORY_COMPARE(buf, (size_t) ret, expected, (size_t) ret);
+        }
+        goto exit;
+    }
+
+    size_t output_length = strlen(expected);
+    if (exp_ret < 0) {
+        /* Error expected even with a large buffer */
+        char large_buf[512];
+        TEST_EQUAL(mbedtls_x509_dn_gets(large_buf, sizeof(large_buf), &dn), exp_ret);
+        goto exit;
+    }
+
+    /* Large buffer (exercises fast path >= MBEDTLS_X509_MAX_DN_NAME_SIZE) */
+    {
+        char large_buf[512];
+        memset(large_buf, '~', sizeof(large_buf));
+        TEST_EQUAL(mbedtls_x509_dn_gets(large_buf, sizeof(large_buf), &dn),
+                   (int) output_length);
+        TEST_EQUAL(large_buf[output_length], '\0');
+        TEST_MEMORY_COMPARE(large_buf, output_length, expected, output_length);
+    }
+
+    /* Exact fit (exercises small-buffer path when output_length + 1 < 256) */
+    TEST_CALLOC(buf, output_length + 1);
+    memset(buf, '~', output_length + 1);
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, output_length + 1, &dn),
+               (int) output_length);
+    TEST_EQUAL(buf[output_length], '\0');
+    TEST_MEMORY_COMPARE(buf, output_length, expected, output_length);
+    mbedtls_free(buf);
+    buf = NULL;
+
+    /* Buffer too small */
+    for (size_t output_size = 0; output_size <= output_length; output_size++) {
+        TEST_CALLOC(buf, output_size);
+        TEST_EQUAL(mbedtls_x509_dn_gets(buf, output_size, &dn),
+                   MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+        mbedtls_free(buf);
+        buf = NULL;
+    }
+
+exit:
+    mbedtls_free(buf);
+}
+/* END_CASE */
+
+/* BEGIN_CASE depends_on:MBEDTLS_X509_USE_C */
+void mbedtls_x509_dn_gets_boundaries(void)
+{
+    static unsigned char oid_cn[] = { 0x55, 0x04, 0x03 };
+    unsigned char val[260];
+    char buf[512];
+    mbedtls_x509_name dn = {
+        { MBEDTLS_ASN1_OID, sizeof(oid_cn), oid_cn },
+        { MBEDTLS_ASN1_UTF8_STRING, 0, val },
+        NULL,
+        0,
+    };
+
+    /* Verify every single byte 0..255 in DN escaping against explicit RFC 4514 rules */
+    for (unsigned int b = 0; b < 256; b++) {
+        unsigned char one[1] = { (unsigned char) b };
+        dn.val.tag = MBEDTLS_ASN1_UTF8_STRING;
+        dn.val.p = one;
+        dn.val.len = 1;
+        int ret_big = mbedtls_x509_dn_gets(buf, sizeof(buf), &dn);
+        char small_buf[16];
+        int ret_small = mbedtls_x509_dn_gets(small_buf, sizeof(small_buf), &dn);
+        TEST_EQUAL(ret_big, ret_small);
+
+        if (b == 0) {
+            TEST_EQUAL(ret_big, MBEDTLS_ERR_X509_INVALID_NAME);
+        } else if (b < 32 || b >= 127) {
+            char exp[8];
+            mbedtls_snprintf(exp, sizeof(exp), "CN=\\%02X", b);
+            TEST_EQUAL(ret_big, 6);
+            TEST_EQUAL(strcmp(buf, exp), 0);
+            TEST_EQUAL(strcmp(small_buf, exp), 0);
+        } else if (b == ',' || b == '=' || b == '+' || b == '<' ||
+                   b == '>' || b == ';' || b == '"' || b == '\\' ||
+                   b == '#' || b == ' ') {
+            TEST_EQUAL(ret_big, 5);
+            TEST_EQUAL(buf[0], 'C');
+            TEST_EQUAL(buf[3], '\\');
+            TEST_EQUAL((unsigned char) buf[4], (unsigned char) b);
+            TEST_EQUAL(buf[5], '\0');
+            TEST_MEMORY_COMPARE(buf, 6, small_buf, 6);
+        } else {
+            TEST_EQUAL(ret_big, 4);
+            TEST_EQUAL((unsigned char) buf[3], (unsigned char) b);
+            TEST_EQUAL(buf[4], '\0');
+            TEST_MEMORY_COMPARE(buf, 5, small_buf, 5);
+        }
+    }
+
+    /* Non-ASCII hex-escape length boundary: j=251 fits (254 chars), j=252 overflows */
+    memset(val, 'A', sizeof(val));
+    val[251] = 0xE6;
+    dn.val.p = val;
+    dn.val.len = 252;
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, sizeof(buf), &dn), 3 + 254);
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, 3 + 254, &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+    val[251] = 'A';
+    val[252] = 0xE6;
+    dn.val.len = 253;
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, sizeof(buf), &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, 64, &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+
+    /* NUL boundary: index 254 -> INVALID_NAME, index 255 -> BUFFER_TOO_SMALL */
+    memset(val, 'A', sizeof(val));
+    val[254] = '\0';
+    dn.val.len = 255;
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, sizeof(buf), &dn), MBEDTLS_ERR_X509_INVALID_NAME);
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, 16, &dn), MBEDTLS_ERR_X509_INVALID_NAME);
+    val[254] = 'A';
+    val[255] = '\0';
+    dn.val.len = 256;
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, sizeof(buf), &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, 16, &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+
+    /* Hexstring max length: 125 bytes (+2 ASN.1 hdr = 127 -> 255 chars) vs 126 bytes (overflow) */
+    memset(val, 0xAB, sizeof(val));
+    dn.val.tag = MBEDTLS_ASN1_T61_STRING;
+    dn.val.len = 125;
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, sizeof(buf), &dn), 3 + 255);
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, 3 + 255, &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+    dn.val.len = 126;
+    TEST_EQUAL(mbedtls_x509_dn_gets(buf, sizeof(buf), &dn), MBEDTLS_ERR_X509_BUFFER_TOO_SMALL);
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_PARSE_C */
 void mbedtls_x509_get_name(char *rdn_sequence, int exp_ret)
 {

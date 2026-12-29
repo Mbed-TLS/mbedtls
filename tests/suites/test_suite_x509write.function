@@ -600,6 +600,10 @@ void x509_set_invalid_parameters()
     TEST_EQUAL(mbedtls_x509write_crt_set_ext_key_usage(&ctx, &ext),
                MBEDTLS_ERR_X509_BAD_INPUT_DATA);
 
+    /* All four rejections happen before anything is written, so the context
+     * must still hold no extension. */
+    TEST_ASSERT(ctx.extensions == NULL);
+
 exit:
     mbedtls_x509write_crt_free(&ctx);
     USE_PSA_DONE();

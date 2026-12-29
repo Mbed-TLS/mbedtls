@@ -44,7 +44,8 @@ typedef struct mbedtls_x509_crt {
     mbedtls_x509_buf tbs;               /**< The raw certificate body (DER). The part that is To Be Signed. */
 
     int version;                /**< The X.509 version. (1=v1, 2=v2, 3=v3) */
-    mbedtls_x509_buf serial;            /**< Unique id for certificate issued by a specific CA. */
+    mbedtls_x509_buf serial;            /**< Unique id for certificate issued by a specific CA.
+                                         *   Redundant leading octets of the encoding are not included. */
     mbedtls_x509_buf sig_oid;           /**< Signature algorithm, e.g. sha1RSA */
 
     mbedtls_x509_buf issuer_raw;        /**< The raw issuer data (DER). Used for quick comparison. */

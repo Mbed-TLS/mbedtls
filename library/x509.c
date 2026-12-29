@@ -86,6 +86,24 @@ int mbedtls_x509_get_serial(unsigned char **p, const unsigned char *end,
     serial->p = *p;
     *p += serial->len;
 
+    /*
+     * Do not expose redundant leading octets. ITU-T X.690 section 8.3.2
+     * forbids an INTEGER whose first octet and bit 8 of the second octet are
+     * all zeros or all ones, but such encodings exist. Without this, one
+     * serial number has several byte strings, and the raw octets are what
+     * mbedtls_x509_crt_is_revoked() compares. Removing an octet this way
+     * does not change the value: 00 7f and 7f are both 127, ff 80 and 80 are
+     * both -128, whereas 00 80 and ff 7f have a necessary leading octet.
+     * The octets stay in the raw certificate, they are only not part of the
+     * serial number buffer.
+     */
+    while (serial->len >= 2 &&
+           ((serial->p[0] == 0x00 && (serial->p[1] & 0x80) == 0) ||
+            (serial->p[0] == 0xFF && (serial->p[1] & 0x80) != 0))) {
+        serial->p++;
+        serial->len--;
+    }
+
     return 0;
 }
 

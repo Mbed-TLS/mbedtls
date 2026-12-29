@@ -579,6 +579,37 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_X509_CRT_WRITE_C */
+void x509_set_invalid_parameters()
+{
+    mbedtls_x509write_cert ctx;
+    mbedtls_asn1_sequence ext;
+
+    USE_PSA_INIT();
+    mbedtls_x509write_crt_init(&ctx);
+    memset(&ext, 0, sizeof(ext));
+
+    TEST_EQUAL(mbedtls_x509write_crt_set_basic_constraints(&ctx, 1, 128),
+               MBEDTLS_ERR_X509_BAD_INPUT_DATA);
+    TEST_EQUAL(mbedtls_x509write_crt_set_key_usage(&ctx, 0x10000U),
+               MBEDTLS_ERR_X509_FEATURE_UNAVAILABLE);
+    TEST_EQUAL(mbedtls_x509write_crt_set_ext_key_usage(&ctx, NULL),
+               MBEDTLS_ERR_X509_BAD_INPUT_DATA);
+
+    ext.buf.tag = MBEDTLS_ASN1_INTEGER;
+    TEST_EQUAL(mbedtls_x509write_crt_set_ext_key_usage(&ctx, &ext),
+               MBEDTLS_ERR_X509_BAD_INPUT_DATA);
+
+    /* All four rejections happen before anything is written, so the context
+     * must still hold no extension. */
+    TEST_ASSERT(ctx.extensions == NULL);
+
+exit:
+    mbedtls_x509write_crt_free(&ctx);
+    USE_PSA_DONE();
+}
+/* END_CASE */
+
 /* BEGIN_CASE depends_on:MBEDTLS_X509_CREATE_C:MBEDTLS_X509_USE_C */
 void mbedtls_x509_string_to_names(char *name, char *parsed_name,
                                   int result, int may_fail)

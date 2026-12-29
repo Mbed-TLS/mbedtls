@@ -1,0 +1,4 @@
+Bugfix
+   * Fix TLS 1.2 server terminating the handshake without sending a fatal
+     handshake_failure alert when a required client certificate is missing
+     or when no common ECDHE group is negotiated. Fixes #11159.

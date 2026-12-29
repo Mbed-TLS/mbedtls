@@ -6271,6 +6271,32 @@ run_test    "Authentication: client has no cert, server required (TLS)" \
             -s "! mbedtls_ssl_handshake returned" \
             -s "No client certification received from the client, but required by the authentication mode"
 
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_2
+requires_config_enabled MBEDTLS_SSL_SRV_C
+requires_config_enabled MBEDTLS_SSL_CLI_C
+requires_config_enabled MBEDTLS_DEBUG_C
+run_test    "TLS 1.2: server sends handshake_failure alert when required client cert is missing" \
+            "$P_SRV debug_level=3 min_version=tls12 max_version=tls12 auth_mode=required" \
+            "$P_CLI debug_level=3 min_version=tls12 max_version=tls12 crt_file=none key_file=none" \
+            1 \
+            -s "send alert level=2 message=40" \
+            -c "got an alert message, type: \[2:40\]"
+
+requires_config_enabled MBEDTLS_SSL_PROTO_TLS1_2
+requires_config_enabled MBEDTLS_SSL_SRV_C
+requires_config_enabled MBEDTLS_SSL_CLI_C
+requires_config_enabled MBEDTLS_DEBUG_C
+requires_config_enabled MBEDTLS_KEY_EXCHANGE_ECDHE_RSA_ENABLED
+requires_config_enabled PSA_WANT_ECC_SECP_R1_256
+requires_config_enabled PSA_WANT_ECC_SECP_R1_384
+run_test    "TLS 1.2: server sends handshake_failure alert when no ECDHE group matches" \
+            "$P_SRV debug_level=3 min_version=tls12 max_version=tls12 groups=secp384r1 force_ciphersuite=TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256" \
+            "$P_CLI debug_level=3 min_version=tls12 max_version=tls12 groups=secp256r1 force_ciphersuite=TLS-ECDHE-RSA-WITH-AES-128-GCM-SHA256" \
+            1 \
+            -s "no matching curve for ECDHE" \
+            -s "send alert level=2 message=40" \
+            -c "got an alert message, type: \[2:40\]"
+
 run_test    "Authentication: client badcert, server required" \
             "$P_SRV debug_level=3 auth_mode=required" \
             "$P_CLI debug_level=3 crt_file=$DATA_FILES_PATH/server5-badsign.crt \

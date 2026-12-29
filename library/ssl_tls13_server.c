@@ -582,14 +582,11 @@ static int ssl_tls13_process_psk_identity(
 
     if (psk->ciphersuite_info == NULL) {
         /*
-         * We consider finding a ciphersuite suitable for the PSK as part
-         * of the validation of its binder. Thus if we do not find one, we
-         * abort the handshake with a decrypt_error alert.
+         * Per RFC 8446 section 4.2.11, if no offered ciphersuite is compatible
+         * with this PSK, ignore this PSK and continue checking any remaining
+         * PSKs (or fall back to a non-PSK handshake if possible).
          */
-        MBEDTLS_SSL_PEND_FATAL_ALERT(
-            MBEDTLS_SSL_ALERT_MSG_DECRYPT_ERROR,
-            MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE);
-        ret = MBEDTLS_ERR_SSL_HANDSHAKE_FAILURE;
+        ret = 0;
         goto cleanup;
     }
 

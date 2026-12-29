@@ -1,0 +1,6 @@
+Bugfix
+   * Fix TLS 1.3 server aborting the handshake with a decrypt_error alert when
+     an offered session ticket or external PSK does not match any negotiated
+     cipher suite. Per RFC 8446 section 4.2.11, the server now ignores the
+     incompatible PSK and falls back to another usable PSK or a non-PSK
+     handshake. Fixes #11158.

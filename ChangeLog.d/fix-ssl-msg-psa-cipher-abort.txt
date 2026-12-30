@@ -1,0 +1,4 @@
+Bugfix
+   * Call psa_cipher_abort() on error paths in mbedtls_ssl_encrypt_buf()
+     and mbedtls_ssl_decrypt_buf() to avoid leaking active PSA cipher
+     operation contexts in external or opaque PSA Crypto drivers.

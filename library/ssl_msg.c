@@ -1150,8 +1150,8 @@ hmac_failed_etm_disabled:
         if (status != PSA_SUCCESS) {
             ret = PSA_TO_MBEDTLS_ERR(status);
             MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_set_iv", ret);
+            psa_cipher_abort(&cipher_op);
             return ret;
-
         }
 
         status = psa_cipher_update(&cipher_op,
@@ -1161,8 +1161,8 @@ hmac_failed_etm_disabled:
         if (status != PSA_SUCCESS) {
             ret = PSA_TO_MBEDTLS_ERR(status);
             MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_update", ret);
+            psa_cipher_abort(&cipher_op);
             return ret;
-
         }
 
         status = psa_cipher_finish(&cipher_op,
@@ -1172,8 +1172,8 @@ hmac_failed_etm_disabled:
         if (status != PSA_SUCCESS) {
             ret = PSA_TO_MBEDTLS_ERR(status);
             MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_finish", ret);
+            psa_cipher_abort(&cipher_op);
             return ret;
-
         }
 
         olen += part_len;
@@ -1589,6 +1589,7 @@ hmac_failed_etm_enabled:
         if (status != PSA_SUCCESS) {
             ret = PSA_TO_MBEDTLS_ERR(status);
             MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_set_iv", ret);
+            psa_cipher_abort(&cipher_op);
             return ret;
         }
 
@@ -1599,6 +1600,7 @@ hmac_failed_etm_enabled:
         if (status != PSA_SUCCESS) {
             ret = PSA_TO_MBEDTLS_ERR(status);
             MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_update", ret);
+            psa_cipher_abort(&cipher_op);
             return ret;
         }
 
@@ -1609,6 +1611,7 @@ hmac_failed_etm_enabled:
         if (status != PSA_SUCCESS) {
             ret = PSA_TO_MBEDTLS_ERR(status);
             MBEDTLS_SSL_DEBUG_RET(1, "psa_cipher_finish", ret);
+            psa_cipher_abort(&cipher_op);
             return ret;
         }
 

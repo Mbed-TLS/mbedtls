@@ -3780,6 +3780,7 @@ void ssl_context_load_rejects_oob_length(int field)
 
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
+    memset(&options, 0, sizeof(options));
 
     MD_OR_USE_PSA_INIT();
     mbedtls_test_init_handshake_options(&options);
@@ -4243,6 +4244,7 @@ void handshake_exchange_data_and_renegotiate(int mfl, int application_data_len,
 
     memset(&client, 0, sizeof(client));
     memset(&server, 0, sizeof(server));
+    memset(&options, 0, sizeof(options));
     memset(application_data, 0x2a, (size_t) application_data_len);
     memset(received_data, 0, sizeof(received_data));
 
@@ -5503,6 +5505,7 @@ void tls13_server_certificate_msg_invalid_vector_len()
      */
 
     mbedtls_test_init_handshake_options(&client_options);
+    memset(&server_options, 0, sizeof(server_options));
     MD_OR_USE_PSA_INIT();
 
     client_options.pk_alg = MBEDTLS_PK_ECDSA;
@@ -8464,6 +8467,7 @@ void ssl_tls_exporter_consistent_result(int proto, int exported_key_length, int 
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
     mbedtls_test_handshake_test_options options;
+    memset(&options, 0, sizeof(options));
 
     MD_OR_USE_PSA_INIT();
 
@@ -8511,6 +8515,7 @@ void ssl_tls_exporter_uses_label(int proto)
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
     mbedtls_test_handshake_test_options options;
+    memset(&options, 0, sizeof(options));
 
     MD_OR_USE_PSA_INIT();
 
@@ -8552,6 +8557,7 @@ void ssl_tls_exporter_uses_context(int proto)
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
     mbedtls_test_handshake_test_options options;
+    memset(&options, 0, sizeof(options));
 
     MD_OR_USE_PSA_INIT();
 
@@ -8594,6 +8600,7 @@ void ssl_tls13_exporter_uses_length(void)
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
     mbedtls_test_handshake_test_options options;
+    memset(&options, 0, sizeof(options));
 
     MD_OR_USE_PSA_INIT();
 
@@ -8639,6 +8646,7 @@ void ssl_tls_exporter_rejects_bad_parameters(
     memset(&client_ep, 0, sizeof(client_ep));
     memset(&server_ep, 0, sizeof(server_ep));
     mbedtls_test_handshake_test_options options;
+    memset(&options, 0, sizeof(options));
 
     TEST_ASSERT(exported_key_length > 0);
     TEST_ASSERT(label_length > 0);

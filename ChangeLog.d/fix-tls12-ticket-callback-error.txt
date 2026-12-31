@@ -1,0 +1,5 @@
+Bugfix
+   * Fix TLS 1.2 servers continuing the handshake with an empty session
+     ticket when the ticket write callback fails. The callback error is
+     now returned instead of being ignored.
+     Fixes #8701.

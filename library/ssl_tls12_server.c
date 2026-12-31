@@ -3507,6 +3507,7 @@ static int ssl_write_new_session_ticket(mbedtls_ssl_context *ssl)
                                     &tlen, &lifetime);
     if (ret != 0) {
         MBEDTLS_SSL_DEBUG_RET(1, "mbedtls_ssl_ticket_write", ret);
+        return ret;
     }
 
     MBEDTLS_PUT_UINT32_BE(lifetime, ssl->out_msg, 4);

@@ -8951,7 +8951,7 @@ exit:
 /* END_CASE */
 
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_PROTO_TLS1_2:MBEDTLS_SSL_SESSION_TICKETS:MBEDTLS_SSL_CLI_C:MBEDTLS_SSL_SRV_C:MBEDTLS_SSL_HANDSHAKE_WITH_CERT_ENABLED:PSA_HAVE_ALG_SOME_RSA_SIGN:PSA_WANT_ECC_SECP_R1_384:PSA_WANT_ALG_SHA_256:PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY:MBEDTLS_CAN_HANDLE_RSA_TEST_KEY */
-void write_new_session_ticket_mem()
+void write_new_session_ticket_cb_error()
 {
     enum { BUFFSIZE = 1024 };
     mbedtls_test_ssl_endpoint server_ep, client_ep;
@@ -8994,15 +8994,7 @@ void write_new_session_ticket_mem()
     TEST_EQUAL(ret, 0);
 
     ret = mbedtls_ssl_handshake_step(&(server_ep.ssl));
-    TEST_EQUAL(ret, 0);
-
-    /* Force a read of the lifetime value from the outgoing message.
-     * This is a non-regression test for a bug where the lifetime was set from
-     * uninitialized memory.
-     * The read here causes MSan and Valgrind to complain if the bug isn't fixed.
-     */
-    volatile uint32_t lifetime = MBEDTLS_GET_UINT32_BE(server_ep.ssl.out_msg, 4);
-    (void) lifetime;
+    TEST_EQUAL(ret, MBEDTLS_ERR_SSL_INTERNAL_ERROR);
 
 exit:
     mbedtls_test_ssl_endpoint_free(&client_ep);

@@ -1,0 +1,6 @@
+Bugfix
+   * Fix TLS 1.2 servers continuing the handshake with an empty session
+     ticket when the ticket write callback fails. The callback error is
+     now returned instead of being ignored, as in TLS 1.3. A callback that
+     wants to send an empty ticket should return 0 and set *tlen to 0.
+     Fixes #8701.

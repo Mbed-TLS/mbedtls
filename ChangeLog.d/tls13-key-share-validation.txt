@@ -4,5 +4,5 @@ Bugfix
      zero-length key_exchange and trailing data after the client_shares list
      are now rejected with a decode_error alert, and a key_exchange whose
      length does not match the group with an illegal_parameter alert. The
-     shared key-exchange reader now also checks that a ServerHello key_share
-     is consumed exactly on the client side. Fixes #10887. Fixes #10737.
+     TLS 1.3 client applies the same checks to the key_share extension in the
+     ServerHello. Fixes #10887. Fixes #10737.

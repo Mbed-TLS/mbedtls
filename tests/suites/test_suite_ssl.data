@@ -3964,6 +3964,22 @@ tls13_server_parse_key_shares_ext:"0103010000ff111111111111111111111111111111111
 TLS 1.3 srv parse key_shares: trailing data after client_shares
 tls13_server_parse_key_shares_ext:"0024001d00201111111111111111111111111111111111111111111111111111111111111111ff":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR
 
+# Empty client_shares is valid: the client asks for a HelloRetryRequest.
+TLS 1.3 srv parse key_shares: empty client_shares
+tls13_server_parse_key_shares_ext:"0000":1:-1
+
+TLS 1.3 cli parse key_share: valid
+tls13_client_parse_key_share:65:0:0:-1
+
+TLS 1.3 cli parse key_share: trailing data
+tls13_client_parse_key_share:65:1:MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR
+
+TLS 1.3 cli parse key_share: zero-length share
+tls13_client_parse_key_share:0:0:MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR
+
+TLS 1.3 cli parse key_share: share too short
+tls13_client_parse_key_share:64:0:MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER:MBEDTLS_SSL_ALERT_MSG_ILLEGAL_PARAMETER
+
 TLS 1.3 srv parse supported_groups: valid
 tls13_server_parse_supported_groups_ext:"0004001d0017":0:-1
 

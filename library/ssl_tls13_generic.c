@@ -1585,9 +1585,9 @@ int mbedtls_ssl_tls13_read_public_xxdhe_share(mbedtls_ssl_context *ssl,
     /* Check if key size is consistent with given buffer length. */
     MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, peerkey_len);
 
-    /* key_exchange is the whole KeyShareEntry; no trailing data (RFC 8446 4.2.8). */
-    if ((size_t) (end - p) != peerkey_len) {
-        MBEDTLS_SSL_DEBUG_MSG(1, ("key_share entry has trailing data"));
+    /* key_exchange is not empty and ends the KeyShareEntry (RFC 8446 4.2.8). */
+    if (peerkey_len == 0 || (size_t) (end - p) != peerkey_len) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("key_share entry is empty or has trailing data"));
         MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
                                      MBEDTLS_ERR_SSL_DECODE_ERROR);
         return MBEDTLS_ERR_SSL_DECODE_ERROR;

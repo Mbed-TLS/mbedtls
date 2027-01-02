@@ -1,0 +1,8 @@
+Bugfix
+   * The TLS server now rejects a ClientHello whose server_name extension has
+     an empty server_name_list, a list that does not fill the extension, more
+     than one host_name entry or a malformed entry after the host_name, with a
+     decode_error alert. Previously the first host_name was used and the rest
+     was not checked. A host_name containing a null byte is rejected with an
+     unrecognized_name alert instead of being passed to the ServerName
+     callback.

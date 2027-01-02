@@ -6158,6 +6158,31 @@ exit:
 }
 /* END_CASE */
 
+/* BEGIN_CASE depends_on:MBEDTLS_SSL_SERVER_NAME_INDICATION */
+void ssl_parse_server_name_ext(data_t *ext, int expected_ret,
+                               int expected_alert, data_t *expected_hostname)
+{
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_handshake_params handshake;
+
+    memset(&ssl, 0, sizeof(ssl));
+    memset(&handshake, 0, sizeof(handshake));
+    ssl.handshake = &handshake;
+
+    TEST_EQUAL(mbedtls_ssl_parse_server_name_ext(&ssl, ext->x,
+                                                 ext->x + ext->len),
+               expected_ret);
+    TEST_EQUAL(ssl.alert_type, expected_alert);
+    if (expected_ret == 0) {
+        TEST_MEMORY_COMPARE(handshake.sni_name, handshake.sni_name_len,
+                            expected_hostname->x, expected_hostname->len);
+    }
+
+exit:
+    return;
+}
+/* END_CASE */
+
 /* A ServerNameList with one host_name entry whose hostname length is zero. */
 /* BEGIN_CASE depends_on:MBEDTLS_SSL_SERVER_NAME_INDICATION */
 void ssl_server_name_rejects_empty_hostname(void)

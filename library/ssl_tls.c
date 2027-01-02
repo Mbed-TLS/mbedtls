@@ -8474,7 +8474,7 @@ int mbedtls_ssl_parse_server_name_ext(mbedtls_ssl_context *ssl,
 {
     const unsigned char *p = buf;
     size_t server_name_list_len, hostname_len;
-    const unsigned char *server_name_list_end;
+    int hostname_found = 0;
 
     MBEDTLS_SSL_DEBUG_MSG(3, ("parse ServerName extension"));
 
@@ -8482,15 +8482,31 @@ int mbedtls_ssl_parse_server_name_ext(mbedtls_ssl_context *ssl,
     server_name_list_len = MBEDTLS_GET_UINT16_BE(p, 0);
     p += 2;
 
-    MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, server_name_list_len);
-    server_name_list_end = p + server_name_list_len;
-    while (p < server_name_list_end) {
-        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, server_name_list_end, 3);
+    /* The list must not be empty and must fill the extension. */
+    if (server_name_list_len == 0 ||
+        server_name_list_len != (size_t) (end - p)) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("Invalid ServerNameList length"));
+        MBEDTLS_SSL_PEND_FATAL_ALERT(MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                                     MBEDTLS_ERR_SSL_DECODE_ERROR);
+        return MBEDTLS_ERR_SSL_DECODE_ERROR;
+    }
+
+    while (p < end) {
+        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, 3);
         hostname_len = MBEDTLS_GET_UINT16_BE(p, 1);
-        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, server_name_list_end,
-                                     hostname_len + 3);
+        MBEDTLS_SSL_CHK_BUF_READ_PTR(p, end, hostname_len + 3);
 
         if (p[0] == MBEDTLS_TLS_EXT_SERVERNAME_HOSTNAME) {
+            /* RFC 6066 section 3: at most one name of each type. */
+            if (hostname_found) {
+                MBEDTLS_SSL_DEBUG_MSG(1, ("Duplicate ServerName hostname"));
+                MBEDTLS_SSL_PEND_FATAL_ALERT(
+                    MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR,
+                    MBEDTLS_ERR_SSL_DECODE_ERROR);
+                return MBEDTLS_ERR_SSL_DECODE_ERROR;
+            }
+            hostname_found = 1;
+
             if (hostname_len == 0) {
                 MBEDTLS_SSL_DEBUG_MSG(
                     1, ("Invalid zero-length ServerName hostname"));
@@ -8513,6 +8529,14 @@ int mbedtls_ssl_parse_server_name_ext(mbedtls_ssl_context *ssl,
                     MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER);
                 return MBEDTLS_ERR_SSL_ILLEGAL_PARAMETER;
             }
+            /* A callback using C string functions would truncate the name. */
+            if (memchr(p + 3, '\0', hostname_len) != NULL) {
+                MBEDTLS_SSL_DEBUG_MSG(1, ("Null byte in ServerName hostname"));
+                MBEDTLS_SSL_PEND_FATAL_ALERT(
+                    MBEDTLS_SSL_ALERT_MSG_UNRECOGNIZED_NAME,
+                    MBEDTLS_ERR_SSL_UNRECOGNIZED_NAME);
+                return MBEDTLS_ERR_SSL_UNRECOGNIZED_NAME;
+            }
 
             /* sni_name is intended to be used only during the parsing of the
              * ClientHello message (it is reset to NULL before the end of
@@ -8521,7 +8545,6 @@ int mbedtls_ssl_parse_server_name_ext(mbedtls_ssl_context *ssl,
              */
             ssl->handshake->sni_name = p + 3;
             ssl->handshake->sni_name_len = hostname_len;
-            return 0;
         }
 
         p += hostname_len + 3;

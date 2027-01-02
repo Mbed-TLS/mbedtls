@@ -4258,6 +4258,9 @@ void mbedtls_ssl_set_hs_authmode(mbedtls_ssl_context *ssl,
  *                 then must return 0. If no matching name is found, the
  *                 callback may return non-zero to abort the handshake.
  *
+ * \note           \c hostname is not null-terminated. It is at least one byte
+ *                 long and does not contain any null byte.
+ *
  * \note           In a TLS 1.3 handshake involving a HelloRetryRequest, this
  *                 callback is invoked for each ClientHello containing the
  *                 same ServerName extension, and may therefore be invoked

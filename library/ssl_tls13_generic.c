@@ -1254,8 +1254,12 @@ void mbedtls_ssl_tls13_handshake_wrapup(mbedtls_ssl_context *ssl)
     MBEDTLS_SSL_DEBUG_MSG(1, ("Switch to application keys for inbound traffic"));
     mbedtls_ssl_set_inbound_transform(ssl, ssl->transform_application);
 
-    MBEDTLS_SSL_DEBUG_MSG(1, ("Switch to application keys for outbound traffic"));
-    mbedtls_ssl_set_outbound_transform(ssl, ssl->transform_application);
+    /* The server has already switched after its Finished. Switching again would
+     * reset the record sequence number and reuse nonces. */
+    if (ssl->transform_out != ssl->transform_application) {
+        MBEDTLS_SSL_DEBUG_MSG(1, ("Switch to application keys for outbound traffic"));
+        mbedtls_ssl_set_outbound_transform(ssl, ssl->transform_application);
+    }
 
     /*
      * Free the previous session and switch to the current one.

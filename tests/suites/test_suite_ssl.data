@@ -3941,3 +3941,42 @@ ssl_ecjpake_write_round_buffer_overflow:330:0
 
 TLS 1.2 renegotiation with pending output after buffer resize (ASan)
 resize_pending_output_asan:
+
+Parse server_name: single host_name
+ssl_parse_server_name_ext:"000e00000b6578616d706c652e636f6d":0:0:"6578616d706c652e636f6d"
+
+Parse server_name: unknown name type before host_name
+ssl_parse_server_name_ext:"001401000361626300000b6578616d706c652e636f6d":0:0:"6578616d706c652e636f6d"
+
+Parse server_name: unknown name type after host_name
+ssl_parse_server_name_ext:"001400000b6578616d706c652e636f6d010003616263":0:0:"6578616d706c652e636f6d"
+
+Parse server_name: unknown name type only
+ssl_parse_server_name_ext:"0006010003616263":0:0:""
+
+Parse server_name: truncated list length
+ssl_parse_server_name_ext:"00":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: empty server_name_list
+ssl_parse_server_name_ext:"0000":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: trailing data after server_name_list
+ssl_parse_server_name_ext:"000e00000b6578616d706c652e636f6dff":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: server_name_list longer than extension
+ssl_parse_server_name_ext:"000f00000b6578616d706c652e636f6d":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: truncated entry header
+ssl_parse_server_name_ext:"00020000":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: host_name longer than server_name_list
+ssl_parse_server_name_ext:"0003000005":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: two host_name entries
+ssl_parse_server_name_ext:"001c00000b6578616d706c652e636f6d00000b6578616d706c652e6e6574":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: malformed entry after host_name
+ssl_parse_server_name_ext:"001300000b6578616d706c652e636f6d0100056162":MBEDTLS_ERR_SSL_DECODE_ERROR:MBEDTLS_SSL_ALERT_MSG_DECODE_ERROR:""
+
+Parse server_name: null byte in host_name
+ssl_parse_server_name_ext:"000e00000b6578616d706c6500636f6d":MBEDTLS_ERR_SSL_UNRECOGNIZED_NAME:MBEDTLS_SSL_ALERT_MSG_UNRECOGNIZED_NAME:""
